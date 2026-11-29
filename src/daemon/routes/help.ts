@@ -1,8 +1,9 @@
+import { listProjects } from "../../core/registry.js";
 import type { Express, Request, RequestHandler } from "express";
 import type { RouteContext, WithRuntime } from "./context.js";
 import { helpGuides, whatsNew, featureTours } from "../../core/help/catalog.js";
 import { projectReadiness, starterPrompts } from "../../core/help/readiness.js";
-import { examples, installExample } from "../../core/help/examples.js";
+import { examples, installExample, listExamples } from "../../core/help/examples.js";
 import { assertDemo, lessons, runScenario, scenarioNames } from "../../core/help/scenarios.js";
 import { readTriggers } from "../../core/triggers.js";
 import { providerGuideStep, testedProvider } from "../../core/help/provider.js";
@@ -21,9 +22,13 @@ export function registerHelpRoutes(app: Express, ctx: Pick<RouteContext, "runtim
     try { res.json(await fn(req)); }
     catch (e) { res.status(400).json({ error: (e as Error).message }); }
   };
-  app.get("/api/help", (req, res) => res.json({ guides: helpGuides(String(req.query.q ?? "")), tours: featureTours }));
+  app.get("/api/help", (req, res) => res.json({ guides: helpGuides(String(req.query.q ?? ""), req.query.format === "web" ? "web" : "plain"), tours: featureTours }));
   app.get("/api/help/whatsnew", (_req, res) => res.json(whatsNew()));
-  app.get("/api/help/examples", (_req, res) => res.json({ examples }));
+  app.get("/api/help/examples", (req, res) => {
+    const scope = (req as Request & { projectScope?: string[] | null }).projectScope;
+    const project = listProjects().find(p => p.id === req.query.project && (!scope || scope.includes(p.id)));
+    res.json({ examples: listExamples(project?.dir) });
+  });
   app.get("/api/help/tutorial", (_req, res) => res.json({ lessons }));
   app.post("/api/help/examples/:name/install", owner, action(req => {
     const name = String(req.params.name);

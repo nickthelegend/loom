@@ -25,7 +25,7 @@ it("ships searchable guides and four actionable tours, and selects only the inst
   expect(helpGuides("../../etc/passwd")).toEqual([]);
   expect(featureTours.map(t => t.id)).toEqual(["orchestra", "brain", "triggers", "review"]);
   expect(featureTours.every(t => t.steps.length >= 2 && t.steps.every(s => s.body.length > 30))).toBe(true);
-  expect(whatsNew("2.1.0").highlights.some(h => h.text.includes("#417"))).toBe(true);
+  expect(whatsNew("2.1.0").highlights.some(h => /#\d+|`/.test(h.text))).toBe(false); expect(whatsNew("2.1.0").highlights[0]!.show.web).toBe("release-notes");
   expect(whatsNew("2.1.0").highlights.some(h => h.text.includes("#449"))).toBe(false);
 });
 it("scores all five checks, previews additive fixes, and preserves existing instructions", async () => {

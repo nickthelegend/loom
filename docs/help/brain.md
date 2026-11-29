@@ -1,3 +1,8 @@
+---
+order: 12
+summary: Teach decisions that other agents can reuse.
+keywords: brain, memory, decision
+---
 # Brain and shared memory
 
 Memory belongs to the project and is shared across its agents. Teach stable decisions and facts, including why they matter. Open Memory to inspect a memory's source, revise it or retire it when it becomes stale.

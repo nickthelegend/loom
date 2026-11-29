@@ -14,3 +14,29 @@ pre.r4guide{white-space:pre-wrap}
 .r4examples{grid-column:1/-1;padding:20px}
 .r4help button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media(max-width:600px){.r4help{padding:10px}.r4body{padding:14px}.r4actions button{min-height:44px}}
+.r4help .modal{width:min(720px,100%);min-width:0}
+.r4body>*{min-width:0}
+.r4body summary small{display:block;font-weight:400;color:var(--muted-foreground);line-height:1.5;margin-top:4px}
+.r4guide .mdp,.r4guide p{margin:0 0 12px}
+.r4guide ul,.r4guide ol{margin:8px 0 16px;padding-left:24px}
+.r4guide li{margin:6px 0}
+.r4guide code{white-space:normal;overflow-wrap:anywhere}
+.r4guide .r4copy{margin-left:4px}
+.r4tour{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.r4tour>div{flex:1 1 220px;min-width:0}
+.r4tour p{margin:4px 0;color:var(--muted-foreground);font-size:13px}
+.r4examples{padding:0}
+.r4examples article{overflow-wrap:anywhere}
+.r4examples-link{grid-column:1/-1;justify-self:start;white-space:normal;text-align:left}
+.r4examples-link[hidden],.r4body [hidden]{display:none}
+.r4body input,.r4body select{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+.r4provider-entry{margin:8px 0 14px}
+.r4body a{color:var(--primary);text-underline-offset:3px}
+.r4body h3{font-size:15px;margin:0 0 8px}
+@media(max-width:420px){.r4body{padding:12px}.r4body button:not(.r4guide button),.r4body summary{min-height:44px}.r4guide button{padding:4px 8px}.r4help .modalhead{flex-wrap:wrap}.r4tour>div{flex-basis:100%}.r4body select{font-size:14px}}
+
+.r4body [data-custom-provider]{display:flex;flex-direction:column;gap:14px}
+.r4body [data-custom-provider][hidden]{display:none}
+.r4tour-action{margin:12px 0}.r4tour-action button{max-width:100%;white-space:normal}
+#tourcard .toura{flex-wrap:wrap;gap:8px}
+.appbar [data-open-help],.panel>header [data-open-help]{min-width:44px;min-height:44px}

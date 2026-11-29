@@ -1,0 +1,56 @@
+[
+  {
+    "title": "Start with a demo",
+    "body": "Try real edits with offline Demo agents before connecting a provider.",
+    "show": {
+      "web": "demo",
+      "cli": "loom try --no-open"
+    },
+    "guide": "getting-started"
+  },
+  {
+    "title": "Connect a model",
+    "body": "Add a provider key, test it and choose a default model in four steps.",
+    "show": {
+      "web": "settings:setup",
+      "cli": "loom providers:guide"
+    },
+    "guide": "providers"
+  },
+  {
+    "title": "Automate routine work",
+    "body": "Set up a trigger and inspect its first run before leaving it enabled.",
+    "show": {
+      "web": "triggers",
+      "cli": "loom triggers"
+    },
+    "guide": "automation"
+  },
+  {
+    "title": "Share useful memory",
+    "body": "Teach a project decision and let another agent reuse it.",
+    "show": {
+      "web": "brain",
+      "cli": "loom try --scenario memory --no-open"
+    },
+    "guide": "brain"
+  },
+  {
+    "title": "Review changes together",
+    "body": "Ask independent reviewers to inspect a change and compare their findings.",
+    "show": {
+      "web": "review",
+      "cli": "loom review:inbox"
+    },
+    "guide": "review-and-git"
+  },
+  {
+    "title": "Coordinate a fleet",
+    "body": "Give an orchestrator and its workers a goal with clear acceptance checks.",
+    "show": {
+      "web": "orchestra",
+      "cli": "loom try --scenario fleet --no-open"
+    },
+    "guide": "orchestra"
+  }
+]

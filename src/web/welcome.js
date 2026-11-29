@@ -21,6 +21,7 @@ import { tryDemo } from './try-demo.js';
    */
   var STEP_BTN = {
     try: "Try the demo",
+    tutorial: "Start the tutorial",
     "install-agent": "Set up agents",
     "open-project": "New project",
     "send-message": "Open a project",
@@ -57,6 +58,7 @@ import { tryDemo } from './try-demo.js';
     "</div>";
 
     function act(key){
+      if (key === "tutorial") return tryDemo(el.querySelector('[data-home="tutorial"]'));
       if (key === "try") return tryDemo(el.querySelector('[data-home="try"]'));
       if (key === "install-agent") return openSettingsModal("setup");
       if (key === "open-project") return openProjectModal();
@@ -142,7 +144,7 @@ import { tryDemo } from './try-demo.js';
       });
     }
     drawProjects();
-    mountExamples(el.querySelector(".homegrid"), opts.openProject);
+    mountExamples(el.querySelector(".homegrid"), opts.openProject, true);
     var help = document.createElement("button"); help.className = "btn sm"; help.textContent = "Help"; help.onclick = function() { openHelp(); }; el.querySelector(".homehead").appendChild(help);
 
     api("/api/scoreboard?project=all&window=30d").then(function(r){

@@ -30,6 +30,7 @@
     "templates",
     "skills/agent",
     "docs/**/*.md",
+    "docs/whatsnew/*.json",
     "docs/refactoring/brain-benchmark*.json",
     "CHANGELOG.md",
     "ARCHITECTURE.md",

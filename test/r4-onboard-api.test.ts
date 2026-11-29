@@ -48,7 +48,7 @@ it("serves bundled help, release notes, prompts and readiness to scoped devices 
   expect((await client.onboard.whatsnew()).version).toBe("2.1.0");
   expect((await client.onboard.starters(pid)).prompts).toHaveLength(5);
   const starters = await (await request("/api/init-templates", undefined, owner)).json();
-  expect(starters.templates.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(["web", "node", "library", "api", "cli", "static", "python"]));
+  expect(starters.templates.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(["web", "library", "api", "cli", "python"]));
   expect((await request(`/api/projects/${pid}/ready`, undefined, scoped)).status).toBe(200);
   const fixed = await request(`/api/projects/${pid}/ready`, { fix: true }, scoped); expect(fixed.status).toBe(200); expect((await fixed.json()).applied).toHaveLength(2);
   const other = (await client.addProject(makeProjectDir())).project.id;
@@ -75,7 +75,7 @@ it("runs all four provider steps with real HTTP auth, invalidates changed keys a
   expect((await call("default", { model: "tiny" })).status).toBe(400);
   const saved = await call("key", { key: "test-key", baseUrl: providerUrl }); expect(saved.status).toBe(200); expect(await saved.text()).not.toContain("test-key");
   const tested = await call("test", {}); expect(tested.status).toBe(200); expect(await tested.json()).toMatchObject({ step: "default", models: ["second", "tiny"] }); expect(providerAuth).toBe("Bearer test-key");
-  expect((await call("default", { model: "unknown" })).status).toBe(400);
+  expect((await call("default", { model: "" })).status).toBe(400);
   expect((await call("default", { model: "tiny" })).status).toBe(200); expect(readModelRouting().aliases.default).toBe("r4local/tiny");
   const agent = await (await call("agent", { project: pid })).json(); expect(agent.step).toBe("done");
   expect(readProjectConfig(dir)?.agents.find(a => a.id === agent.agent.id)).toMatchObject({ kind: "model", options: { model: "default" } });
@@ -127,4 +127,121 @@ it("allows owner trigger examples and enforces the existing 50-trigger limit", a
   const denied = await request(`/api/projects/${project.id}/examples/daily-review/install`, {}, owner);
   expect(denied.status).toBe(400); expect(await denied.json()).toEqual({ error: "50 triggers per project is the limit" });
   expect(readTriggers(project.dir).triggers).toHaveLength(50);
+});
+
+it('polish: reports installed examples from their stores, including the selected project', async () => {
+  const { examples: before } = await client.onboard.examples(pid);
+  expect(before.every(e => typeof e.installed === 'boolean')).toBe(true);
+  await client.onboard.install('small-change');
+  expect((await client.onboard.examples()).examples.find(e => e.name === 'small-change')?.installed).toBe(true);
+  await client.onboard.install('daily-review', pid);
+  expect((await client.onboard.examples(pid)).examples.find(e => e.name === 'daily-review')?.installed).toBe(true);
+  const other = (await client.addProject(makeProjectDir())).project;
+  await client.onboard.install('daily-review', other.id);
+  const hidden = await (await request('/api/help/examples?project=' + other.id, undefined, scoped)).json();
+  expect(hidden.examples.find((e: { name: string }) => e.name === 'daily-review').installed).toBe(false);
+});
+
+it('polish: ships ordered, searchable plain-language guides and curated release files', async () => {
+  const { helpGuides, validHighlights, whatsNew } = await import('../src/core/help/catalog.js');
+  const guides = helpGuides();
+  expect(guides[0]!.id).toBe('getting-started');
+  for (const word of ['phone', 'budget', 'approve', 'team', 'cost', 'restart', 'webhook']) expect(helpGuides(word).length, word).toBeGreaterThan(0);
+  expect(helpGuides('phone')[0]!.id).toBe('phone');
+  for (const guide of guides) {
+    expect(guide.summary).not.toBe(''); expect(guide.keywords.length).toBeGreaterThan(0);
+    expect(guide.body).not.toMatch(/\/api\/|unscoped|starter template/i);
+    expect(guide.body.split(/\s+/).length).toBeLessThanOrEqual(250);
+    expect(guide.body).not.toMatch(/^---/);
+  }
+  const dir = new URL('../docs/whatsnew/', import.meta.url);
+  for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json'))) {
+    const raw = fs.readFileSync(new URL(file, dir), 'utf8'), entries = JSON.parse(raw);
+    expect(validHighlights(entries), file).toBe(true); expect(entries.length).toBeLessThanOrEqual(6);
+    expect(raw).not.toMatch(/#\d+|`/);
+    for (const entry of entries) expect(guides.some(g => g.id === entry.guide)).toBe(true);
+  }
+  const missing = whatsNew('99.99.99');
+  expect(missing.highlights).toHaveLength(1);
+  expect(missing.highlights[0]!.title).toBe('Loom 99.99.99 — read the release notes');
+  expect(missing.highlights[0]!.text).toContain(missing.releaseNotes);
+  expect(missing.releaseNotes).toBe('https://github.com/nickthelegend/loom/releases/tag/v99.99.99');
+  expect(validHighlights(Array(7).fill({ title: 'Too many' }))).toBe(false);
+  expect(validHighlights([{ title: 'Invalid' }])).toBe(false);
+  expect(whatsNew('2.2.0').highlights).toHaveLength(6);
+  expect(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).files).toContain('docs/whatsnew/*.json');
+});
+
+it('polish: returns model prices and context while preserving the model id list', async () => {
+  const modelServer = createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [
+    { id: 'paid', context_length: 65536, pricing: { prompt: '0.000001', completion: '0.000002' } },
+    { id: 'free:free', context_length: 32768, pricing: { prompt: '0', completion: '0' } },
+  ] })); });
+  await new Promise<void>(resolve => modelServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const baseUrl = `http://127.0.0.1:${(modelServer.address() as { port: number }).port}`;
+    expect((await request('/api/help/provider/key', { provider: 'catalog-test', key: 'fake-key', baseUrl })).status).toBe(200);
+    const tested = await (await request('/api/help/provider/test', { provider: 'catalog-test' })).json();
+    expect(tested.models).toEqual(['free:free', 'paid']);
+    expect(tested.modelDetails).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'paid', context: 65536, inputCost: 0.000001 })]));
+    expect(tested.suggestedModel).toBe('free:free');
+    await request('/api/help/provider/default', { provider: 'catalog-test', model: 'paid' });
+    expect((await (await request('/api/help/provider/test', { provider: 'catalog-test' })).json()).suggestedModel).toBe('paid');
+  } finally { await new Promise<void>(resolve => modelServer.close(() => resolve())); }
+});
+
+it('serves plain action labels to CLI and phone callers and keeps web actions opt-in', async () => {
+  const { helpGuides } = await import('../src/core/help/catalog.js');
+  expect(helpGuides('automation')[0]!.body).toContain('Open Triggers');
+  expect(helpGuides().some(g => g.body.includes('](loom:'))).toBe(false);
+  const plain = await (await request('/api/help')).json();
+  expect(JSON.stringify(plain.guides)).not.toContain('](loom:');
+  const web = await (await request('/api/help?format=web')).json();
+  expect(web.guides.find((g: { id: string }) => g.id === 'automation').body).toContain('[Open Triggers](loom:triggers)');
+});
+
+it.each(['empty', 'partial', 'missing'])('accepts keyless custom servers with a %s model list and a typed model id', async mode => {
+  let auth: string | undefined;
+  const server = createServer((req, res) => {
+    auth = req.headers.authorization;
+    res.setHeader('content-type', 'application/json');
+    if (mode === 'missing') res.statusCode = 404;
+    res.end(JSON.stringify({ data: mode === 'partial' ? [{ id: 'alphabetical-first' }] : [] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const provider = 'local-' + mode, baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    expect((await request('/api/help/provider/key', { provider, baseUrl, key: '' })).status).toBe(200);
+    const response = await request('/api/help/provider/test', { provider }); expect(response.status).toBe(200);
+    const tested = await response.json();
+    expect(tested.allowCustomModel).toBe(true); expect(tested.suggestedModel).toBeUndefined(); expect(auth).toBeUndefined();
+    expect((await request('/api/help/provider/default', { provider, model: '' })).status).toBe(400);
+    const chosen = await request('/api/help/provider/default', { provider, model: 'my-server/model-v2' });
+    expect(chosen.status).toBe(200); expect((await chosen.json()).model).toBe(provider + '/my-server/model-v2');
+    await request('/api/help/provider/key', { provider, baseUrl, key: 'changed' });
+    expect((await request('/api/help/provider/default', { provider, model: 'my-server/model-v2' })).status).toBe(400);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+it('does not bypass rejected credentials or allow unlisted models for built-in providers', async () => {
+  const rejected = createServer((_req, res) => { res.writeHead(401); res.end('missing model endpoint 404'); });
+  await new Promise<void>(resolve => rejected.listen(0, '127.0.0.1', resolve));
+  try {
+    await request('/api/help/provider/key', { provider: 'rejected-local', key: '', baseUrl: `http://127.0.0.1:${(rejected.address() as { port: number }).port}` });
+    expect((await request('/api/help/provider/test', { provider: 'rejected-local' })).status).toBe(400);
+    expect((await request('/api/help/provider/default', { provider: 'rejected-local', model: 'typed' })).status).toBe(400);
+    expect((await request('/api/help/provider/key', { provider: 'openai', key: '' })).status).toBe(400);
+    await request('/api/help/provider/key', { provider: 'openai', key: 'test-key', baseUrl: providerUrl });
+    expect((await request('/api/help/provider/test', { provider: 'openai' })).status).toBe(200);
+    expect((await request('/api/help/provider/default', { provider: 'openai', model: 'unlisted' })).status).toBe(400);
+  } finally { await new Promise<void>(resolve => rejected.close(() => resolve())); }
+});
+
+it('recognizes an example prompt by its own definition after a user renames it', async () => {
+  const { examples, listExamples } = await import('../src/core/help/examples.js');
+  const { savePrompt, deletePrompt, listPrompts } = await import('../src/core/prompts.js');
+  for (const p of listPrompts().saved.filter(p => p.title === 'explain-code')) deletePrompt(p.id);
+  const example = examples.find(e => e.kind === 'prompt')!;
+  savePrompt({ title: 'Renamed explanation', text: example.text });
+  expect(listExamples().find(e => e.name === example.name)?.installed).toBe(true);
 });

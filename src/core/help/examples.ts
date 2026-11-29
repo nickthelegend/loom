@@ -7,7 +7,7 @@ export const examples = [
   { name: "small-change", kind: "recipe", title: "Plan, implement, verify", description: "Three editable queued prompts, resolved against the project's agent roles." },
   { name: "demo-team", kind: "fleet", title: "Offline demo fleet", description: "Two Demo workers. Use in a Loom demo project." },
   { name: "daily-review", kind: "trigger", title: "Daily repository review", description: "A disabled daily schedule. Review its prompt before enabling it." },
-  { name: "explain-code", kind: "prompt", title: "Explain a component", description: "A prompt template with a component variable." },
+  { name: "explain-code", kind: "prompt", title: "Explain a component", description: "A prompt template with a component variable.", text: "Explain {{component}}, its callers and its tests. Do not edit files." },
 ] as const;
 export function installExample(name: string, dir?: string) {
   const example = examples.find(e => e.name === name);
@@ -19,7 +19,7 @@ export function installExample(name: string, dir?: string) {
     if (listFleets().some(f => f.name === name)) return { example, installed: false };
     saveFleet(name, "demo-2,demo-3");
   } else if (example.kind === "prompt") {
-    const text = "Explain {{component}}, its callers and its tests. Do not edit files.";
+    const text = example.text;
     if (listPrompts().saved.some(p => p.title === name || p.text === text)) return { example, installed: false };
     savePrompt({ title: name, text });
   } else {
@@ -30,4 +30,14 @@ export function installExample(name: string, dir?: string) {
     writeTriggers(dir, data);
   }
   return { example, installed: true };
+}
+
+/** Installation is read from the same stores used by install, never a browser flag. */
+export function listExamples(dir?: string) {
+  return examples.map(example => ({ ...example, installed:
+    example.kind === "recipe" ? Boolean(getRecipe(example.name)) :
+    example.kind === "fleet" ? listFleets().some(f => f.name === example.name) :
+    example.kind === "prompt" ? listPrompts().saved.some(p => p.title === example.name || p.text === example.text) :
+    Boolean(dir && readTriggers(dir).triggers.some(t => t.name === example.name))
+  }));
 }

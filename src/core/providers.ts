@@ -347,6 +347,8 @@ export function isExhausted(status: number): boolean {
 // ---------------------------------------------------------------------------
 
 export interface ProviderModel {
+  /** Provider-reported context window in tokens, when available. */
+  context?: number;
   id: string;
   provider: string;
   /** Free on this provider, by that provider's own convention. */
@@ -405,7 +407,7 @@ export async function fetchModels(
       return { models: hit?.models ?? [], cached: Boolean(hit), error: explainStatus(res.status, body, p) };
     }
     const body = (await res.json()) as {
-      data?: Array<{ id?: string; supported_endpoint_types?: string[]; pricing?: { prompt?: string; completion?: string } }>;
+      data?: Array<{ id?: string; context_length?: number; supported_endpoint_types?: string[]; pricing?: { prompt?: string; completion?: string } }>;
     };
     const models: ProviderModel[] = (body.data ?? [])
       .map((m) => String(m.id ?? ""))
@@ -416,6 +418,7 @@ export async function fetchModels(
           id,
           provider: p.id,
           free: p.free(id),
+          ...(typeof raw?.context_length === "number" && Number.isFinite(raw.context_length) && raw.context_length > 0 ? { context: raw.context_length } : {}),
           ...(raw?.pricing?.prompt != null && Number.isFinite(Number(raw.pricing.prompt)) && Number(raw.pricing.prompt) >= 0 ? { inputCost: Number(raw.pricing.prompt) } : {}),
           ...(raw?.pricing?.completion != null && Number.isFinite(Number(raw.pricing.completion)) && Number(raw.pricing.completion) >= 0 ? { outputCost: Number(raw.pricing.completion) } : {}),
           ...(raw?.supported_endpoint_types ? { endpoints: raw.supported_endpoint_types } : {}),
