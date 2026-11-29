@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-29
+
+### Highlights
+
+- Get started with searchable help, guided setup, project readiness checks and ready-made examples.
+- Find slow or failing work with insights, and control spending with chat budgets and model cost comparisons.
+- Ask your Brain for cited answers, tag memories and reuse knowledge from documents and memory packs.
+- Add, hold, skip and rerun Orchestra tasks, with done checks and notes to every worker.
+- Review changes in one inbox, trace who wrote a line and verify your work before committing.
+- Run triggers from files, events or schedules, and connect agent tools and hooks to your workflow.
+- Share templates and recipes with teammates, pass chats with context and reuse saved agent profiles.
+- Follow work from Mission control or Phone Now, with project notes, quiet hours and notification replies.
+
 ### Added
 
 - Help centre (#449): bundled searchable guides, a palette command and status-bar Help button, `loom guide`, `/api/help`, and phone Help.
@@ -2200,3 +2213,7 @@ one repo. The sections below go phase by phase, newest first.
 - Routing e2e tests — completion, role/named resolution, pause-on-question + auto-resume, abort, manual-handoff cancel, 409 double-start.
 - GitHub Actions CI (Node 22 and 24, build + test).
 - OpenCode adapter hardening from dogfooding Loom on itself — poll-based turn completion, error surfacing, model validation, orphan serve reaping.
+
+[Unreleased]: https://github.com/nickthelegend/loom/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/nickthelegend/loom/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/nickthelegend/loom/compare/v2.0.0...v2.1.0

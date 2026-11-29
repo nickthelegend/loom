@@ -1,4 +1,5 @@
 /** Issue #422: the bundled shell against a real echo-only daemon. */
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -42,6 +43,7 @@ function mount(saved: Record<string, string> = {}, hash = `#p/${pid}`) {
       w.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token);
       w.localStorage.setItem("loomSetupSeen", "1"); w.localStorage.setItem("loomDevMode", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       for (const [k, v] of Object.entries(saved)) w.localStorage.setItem(k, v);
       w.confirm = () => true;
     },

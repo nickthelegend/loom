@@ -5,7 +5,7 @@ description: Split Loom goals into parallel worktrees, select saved fleets or sc
 
 # Orchestrate one project
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 Use an orchestra for one goal with parallel implementation or competing solutions.
 Run from the intended Loom project. Require a git repository and known agents.
@@ -46,7 +46,8 @@ test commands, boundaries, and dependency hints in the goal.
 Several tasks may use the same agent kind as separate sessions.
 Split tasks by files and dependencies to reduce merge conflicts.
 For a long task, ask the orchestrator to include `"timeoutMin": 60` on that task
-in its plan. The field is clamped to 5–240 minutes; it is not a CLI flag.
+in its plan. The field is clamped to 5–240 minutes; `--task-minutes` also sets
+the run-wide per-task turn limit.
 
 ## Save fleets and choose models
 
@@ -171,6 +172,33 @@ combined with `--all`. Stopping the watcher leaves work running.
 or stalled task on the selected agent/model while preserving its worktree. Inspect
 the prior attempt and returned IDs first; this starts work, not a second status query.
 Run timelines retain per-attempt starts, endings, reports and reassignments.
+
+## Change and reuse a run
+
+```sh
+loom orchestra:add RUN_ID "Add parser edge-case tests" --agent codex@MODEL_ID --after TASK_ID
+loom orchestra:hold RUN_ID
+loom orchestra:say RUN_ID "Keep the public API unchanged."
+loom orchestra:release RUN_ID
+loom orchestra:skip RUN_ID TASK_ID
+loom orchestra:approve RUN_ID --plan edited-plan.json
+loom orchestra:rerun RUN_ID -w @parser --only-failed
+loom orchestra:diff OLD_RUN_ID NEW_RUN_ID
+loom orchestra:report RUN_ID --md run-report.md
+loom fleets:suggest "Fix the parser" --budget 5 --size 2
+```
+
+Hold stops new dispatch while current workers finish; release resumes it. Skip
+also skips dependent tasks. Broadcast notes reach current and future workers.
+Edited approval accepts a task array or `{tasks:[...]}` and starts workers after
+validation. Rerun starts a new run from the saved plan; `--only-failed` repeats
+unsuccessful tasks on the source integration branch. Report writes Markdown;
+choose a new path if an existing report must be preserved. Fleet suggestions are
+proposals with reasons, not launched work; inspect available agents and prices.
+
+On `orchestrate`, `--check "npm test"` requires a command to pass in each worker
+worktree; `--check-rounds 2` bounds repair rounds. `--task-minutes 30` asks for
+human action when a task exceeds its turn limit. `loom wait RUN_ID --timeout 600 --json` offers a bounded one-object wait without starting another run.
 
 ## Report from a worker
 

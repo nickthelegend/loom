@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import fs from 'node:fs';
 import path from 'node:path';
 import { JSDOM, VirtualConsole } from 'jsdom';
@@ -44,6 +45,7 @@ function mount() {
       }) as any;
       window.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as any;
       window.localStorage.setItem('loomClientToken', token); window.localStorage.setItem('loomDevMode', '1'); window.confirm = () => true;
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
     } });
   return dom.window.document;
 }

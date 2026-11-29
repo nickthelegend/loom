@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
@@ -40,6 +41,7 @@ function mount(split = false) {
       w.fetch = ((input: string, init?: RequestInit) => closed ? never : fetch(new URL(String(input), client.baseUrl), init).then(r => closed ? never : r)) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1"); w.localStorage.setItem("loomSetupSeen", "1"); w.localStorage.setItem("loomTourDone", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.localStorage.setItem("loomDiffView", split ? "split" : "unified"); w.confirm = () => true;
     },
   });

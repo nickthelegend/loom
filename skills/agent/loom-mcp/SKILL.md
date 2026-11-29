@@ -5,7 +5,7 @@ description: Use Loom's native MCP tools to inspect projects, delegate turns, co
 
 # Drive Loom through MCP
 
-Require Loom ≥ 2.1.0 and an attached Loom MCP server. Prefer its native tools
+Require Loom ≥ 2.2.0 and an attached Loom MCP server. Prefer its native tools
 when available. Read the client's tool schemas; inputs are strict objects and
 unknown fields are rejected. Do not translate CLI flags into invented tool fields.
 Use [loom](../loom/SKILL.md) to register a server or enable project `loomTools`.
@@ -44,6 +44,29 @@ Read `structuredContent` when provided; text content encodes the same result.
 An operation failure has `isError:true` and an error explanation. Invalid arguments
 are protocol errors, not successful empty results. Inspect before retrying a
 mutation whose receipt was lost; do not duplicate agents, tasks, or runs.
+
+## Resources, prompts and additional tools
+
+Discover `resources/list` and read returned `loom://projects/PROJECT_ID/...` URIs
+with `resources/read`: memories, board, chats/CHAT_ID and runs/RUN_ID. Both HTTP
+and stdio preserve project scope. Discover named templates with `prompts/list`;
+`prompts/get` takes the returned name and string arguments for its required variables.
+
+| Need | Tool and inputs beyond `project` |
+| --- | --- |
+| Inspect or add queued work | `loom_queue`: omit `text` to list; supply `text` and optional `chat`, `agent` to enqueue. |
+| Inspect pending decisions | `loom_approvals`: list only; it cannot approve or deny. |
+| Retry a task | `loom_orchestra_retry`: `run`, `task`, `agent` (agent/model spec); starts work. |
+| Inspect/start reviews | `loom_review`: omit `agents` to list; supply an agent array and optional `text`, `file`, `focus` to start read-only reviewers. |
+| Read accounting | `loom_costs`: project costs and tokens. |
+| Inspect automation | `loom_triggers`: triggers and recent runs; no management writes. |
+| Ask a side question | `loom_consult`: `question`, optional `chat`, `agent`, `model`; requires an active asking turn. |
+
+Choose an agent or model for Consult. It is read-only, one level deep, recorded
+in the asking thread and charged
+to the asking agent. Per-project switches can remove individual tools; do not
+route around a disabled tool. `loom mcp:log --project PROJECT_ID --limit 100`
+shows attributed calls when CLI access is available.
 
 ## Wait for the right reply
 

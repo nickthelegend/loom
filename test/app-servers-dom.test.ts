@@ -8,6 +8,7 @@
  * reason Loom runs these rather than asking you for a URL.
  */
 
+import { VERSION } from "../src/version.js";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -112,6 +113,7 @@ function mount(screenshot?: () => Promise<Response>): Mounted {
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.scrollTo = () => {};
       window.HTMLElement.prototype.scrollTo = () => {};
       window.HTMLElement.prototype.scrollIntoView = () => {};

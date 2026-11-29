@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,6 +51,7 @@ function mount(displayStatus?: OrchestraRun["status"]) {
       })) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem('loomClientToken', token); w.localStorage.setItem('loomDevMode', '1');
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.confirm = () => true;
       w.URL.createObjectURL = blob => { downloads.push(blob as Blob); return 'blob:test'; }; w.URL.revokeObjectURL = () => {};
       w.HTMLAnchorElement.prototype.click = () => {};

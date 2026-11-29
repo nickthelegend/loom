@@ -8,6 +8,7 @@
  * the turn ends.
  */
 
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -93,6 +94,7 @@ function mount(chat?: string, mobile = false): Mounted {
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.scrollTo = () => {};
       window.HTMLElement.prototype.scrollTo = () => {};
       window.HTMLElement.prototype.scrollIntoView = () => {};

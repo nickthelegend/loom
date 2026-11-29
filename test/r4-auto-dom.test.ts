@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -31,6 +32,7 @@ function mount() {
       w.fetch = ((url: string, init?: RequestInit) => closed ? new Promise(() => {}) : fetch(new URL(String(url), base), init).then(r => closed ? new Promise(() => {}) : r)) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1"); w.localStorage.setItem("loomSetupSeen", "1"); w.localStorage.setItem("loomTourDone", "1"); w.confirm = () => true;
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
     },
   });
   return { window: dom.window, errors, close() { closed = true; sockets.forEach(s => { s.on("error", () => {}); s.close(); }); dom.window.close(); } };

@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -39,6 +40,7 @@ function mount(chat: string) {
   const dom = new JSDOM(APP_HTML, {
     url: `${baseUrl}/app#p/${id}/c/${chat}`, runScripts: "dangerously", pretendToBeVisual: true, virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.scrollTo = () => {};
       window.HTMLElement.prototype.scrollTo = () => {};
       window.HTMLElement.prototype.scrollIntoView = () => {};

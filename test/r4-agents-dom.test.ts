@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
@@ -39,6 +40,7 @@ function mount() {
       }) as any;
       w.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as any;
       w.localStorage.setItem(`loomChat:${id}`, "main"); w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1"); w.localStorage.setItem("loomSeen", JSON.stringify({ [id + ":main"]: 0 }));
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.confirm = () => true; w.prompt = () => "review, docs";
     } });
   return { w: dom.window, errors, q: (s: string) => dom.window.document.querySelector(s) as HTMLElement | null,

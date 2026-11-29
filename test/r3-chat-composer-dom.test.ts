@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
@@ -39,6 +40,7 @@ function mount(chat: string, seen?: number) {
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       Object.defineProperty(w.navigator, "clipboard", { value: { writeText: async (text: string) => { copied.push(text); } } });
       w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1"); w.localStorage.setItem("loomSetupSeen", "1"); w.localStorage.setItem("loomTourDone", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.localStorage.setItem(`loomChat:${pid}`, chat);
       if (seen !== undefined) w.localStorage.setItem("loomSeen", JSON.stringify({ [`${pid}:${chat}`]: seen }));
       w.confirm = () => true;

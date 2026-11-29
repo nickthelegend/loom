@@ -12,6 +12,7 @@
  * it), whose pending tasks each carry one kind of team hold.
  */
 
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -281,6 +282,7 @@ function mount({ desktop = true } = {}): Mounted {
       window.localStorage.setItem("loomClientToken", adminToken);
       // these exercise Developer mode's tools (Orchestra, Crew, the panel, the graph)
       window.localStorage.setItem("loomDevMode", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.confirm = (msg?: string) => {
         confirms.push(String(msg));
         return true;

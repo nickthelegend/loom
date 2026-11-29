@@ -11,6 +11,7 @@
  * walk a goal through every state the tab has a button for.
  */
 
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -145,6 +146,7 @@ function mount(): Mounted {
       window.localStorage.setItem("loomDevMode", "1");
       // a first-run Setup dialog on a slow runner would sit over the tab under test
       window.localStorage.setItem("loomSetupSeen", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.confirm = () => true;
     },
   });

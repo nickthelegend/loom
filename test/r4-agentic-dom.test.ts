@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { beforeAll, afterAll, it, expect } from "vitest";
@@ -32,6 +33,7 @@ function mount() {
       w.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string[]) { super(url, protocols); sockets.push(this); } } as any;
       w.localStorage.setItem("loomClientToken", readDaemonConfig()!.adminToken);
       w.localStorage.setItem("loomDevMode", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.prompt = () => "web-skill"; w.confirm = () => true;
     },
   });

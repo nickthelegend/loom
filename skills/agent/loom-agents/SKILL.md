@@ -5,7 +5,7 @@ description: Add Loom agent sessions and accounts, select chat/message models an
 
 # Configure agents
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 Run project commands inside the target Loom project. Inspect before changing:
 
@@ -38,6 +38,28 @@ Use `loom models builder` to discover models the agent actually reports.
 `--model` on agents:add selects a model where the adapter supports it; use a returned
 model ID, not a guessed model name. The kind is positional, not a `--kind` option.
 `--count 2` adds two sessions with the selected model; CLI counts are 1–8.
+
+## Reuse profiles and bound sessions
+
+```sh
+loom profiles list
+loom profiles save parser --agent builder
+loom agents:add --profile parser --as parser-next
+loom profiles rm parser
+loom agents:clone builder --count 2 --model MODEL_ID
+loom agents:limit builder --turn-minutes 30 --sleep-minutes 15 --retries 2 --retry-wait 5
+loom agents:env builder list
+```
+
+Profiles save kind, model, effort, access and standing instructions. Save can also
+use `--kind`, `--model`, `--effort`, `--mode` and `--instructions`; inspect inherited
+access before adding from a profile. Removing a profile does not remove agents.
+Clones accept 1–8 copies and omit environment secrets and native session IDs.
+Turn limits interrupt work with a needs-you state; idle sleep preserves saved
+sessions and wakes on the next message. Retries cover rate-limit/network failures
+only before any file changed; every attempt still counts against budgets.
+`agents:env ID set KEY=VALUE` and `unset KEY` manage private startup values; list
+shows names only. Keep secret values out of prompts, logs and shell history.
 
 ## Select accounts and chat models
 
@@ -90,6 +112,36 @@ Agent options accept validated JSON, including extraArgs, supported typed option
 effort and model-agent fallbacks. Inspect before changing; invalid updates leave
 valid settings intact. Model-agent fallbacks handle 402/429 responses, while CLI
 agents retain their quota relay. CSV exports standings; the digest covers seven days.
+
+## Prices and spending limits
+
+```sh
+loom prices
+loom prices set provider/MODEL_ID --in 1 --out 4 --cache 0.25
+loom costs --by model --since 2026-11-01 --csv
+loom costs --cache
+loom budgets
+loom budget builder 5
+loom chat:budget CHAT_ID 2
+loom budget:month 50
+loom budget:alerts
+loom costs:whatif --model provider/MODEL_ID --chat CHAT_ID
+loom models:compare provider/MODEL_A provider/MODEL_B
+```
+
+Prices are USD per million tokens; `prices rm MODEL_ID` removes an override.
+Exports support agent, model, chat or day and either `--csv` or `--json`.
+What-if also accepts `--since`; unknown prices remain unknown. Budgets lists daily
+agent caps; `budget all USD` sets every agent, and zero clears a cap.
+Chat and monthly caps gate subsequent turns; monthly warnings start at 80%.
+`budget:alerts slack,discord,email,push` selects already-configured destinations;
+`none` disables delivery. Changing destinations authorizes future spend alerts.
+
+`loom budget:saver cheap --share 0.8 --period month` uses an existing model alias
+at the chosen fraction of a configured cap; day mode additionally accepts `--daily`.
+Explicit agent/chat/turn model picks win. Omit the alias to inspect settings;
+`budget:saver off` disables it. `loom providers:guide` walks through key validation,
+default model selection and adding a model agent.
 
 ## Connect ACP
 

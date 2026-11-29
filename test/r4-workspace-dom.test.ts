@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import fs from 'node:fs';
 import path from 'node:path';
 import { JSDOM, VirtualConsole } from 'jsdom';
@@ -36,6 +37,7 @@ function mount(hash = '#p/' + a, search = '', storage: Record<string, string> = 
       w.fetch = ((p: string, init: RequestInit) => { requests.push(String(p)); return closed ? never : fetch(new URL(p, base), init).then(r => closed ? never : r); }) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem('loomClientToken', token); w.localStorage.setItem('loomDevMode', '1'); w.localStorage.setItem('loomSetupSeen', '1'); w.localStorage.setItem('loomTourDone', '1');
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       Object.entries(storage).forEach(([k,v]) => w.localStorage.setItem(k,v));
       w.confirm = () => true; w.prompt = () => 'Daily work';
     },

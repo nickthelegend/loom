@@ -5,12 +5,13 @@ description: Configure Loom issue intake, PR feedback, scheduled/webhook trigger
 
 # Automate agent turns
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 Triggers create unattended turns; bridges let listed people send work from chat.
 Configure only the requested project, schedule, users, and channels.
 Use the machine owner's CLI for trigger creation, edits, and removal. The owner's
-unscoped paired device may also fire triggers or switch them on/off.
+unscoped paired device may also fire triggers or switch them on/off; owner-phone
+schedule/webhook creation and editing use the API's explicit `phoneEditor: true` path.
 Never send a test message to another person unless the user requested that test.
 
 ## Intake assigned issues
@@ -57,13 +58,63 @@ loom triggers:add "Summarise yesterday's merged changes." --cron "0 9 * * 1-5" -
 loom triggers:add "Investigate CI failure on {{body.workflow_run.head_branch}}." --webhook --name ci-failure --min-interval 60
 ```
 
-Choose exactly one of `--every`, `--cron`, or `--webhook`.
+For these basic triggers choose one of `--every`, `--cron`, or `--webhook`;
+additional trigger sources are described below.
 Intervals accept units such as 15m, 2h, 1d. Cron uses five fields in local time;
 `@daily` and `@hourly` are also accepted. Check the printed next-run time.
 `--agent` selects an actual roster ID; otherwise the project's routing decides.
 Every trigger has its own thread and queues turns. If its previous turn is still
 waiting in the queue, the next firing is skipped rather than piled up.
 Adding is not idempotent: inspect the trigger list before repeating an add.
+
+## File, event, branch and URL triggers
+
+```sh
+loom triggers:add "Check changed docs: {{files}}" --on-change "docs/**" --if clean
+loom triggers:add "Investigate {{event.error}}" --on turn_failed --failure-limit 3
+loom triggers:add "Summarise {{commits}} in {{range}}" --on-commit origin/main
+loom triggers:add "Summarise activity" --when "every weekday at 9am"
+loom triggers:add "Explain {{old}} to {{new}}" --watch-url https://example.com/status.json --every 15m --select status
+```
+
+Choose one trigger source; URL watches may also use `--every` for their polling
+interval. Event choices are turn_failed, pr_merged, ci_failed, run_completed and
+approval_expired. File watches debounce edits and ignore Loom metadata and worktrees;
+branch watches see remote commits after a fetch. Plain-language schedules print
+cron and five next runs, then save. Conditions accept clean, dirty, `file:GLOB`,
+`hours:9-18` or owner-only `cmd:COMMAND`; skipped firings retain their reason.
+`--recipe NAME`, `--orchestrate` or `--route NAME` chooses the queued work instead
+of a plain prompt. Failure limit defaults to three consecutive failures before pause.
+
+```sh
+loom quiet 22:00-07:00 --days mon-fri
+loom quiet off
+loom triggers:pause --for 2h
+loom triggers:resume
+loom webhooks list
+loom webhooks add https://example.com/loom-events --events turn_finished,needs_you,pr_opened
+loom webhooks remove WEBHOOK_ID
+```
+
+Quiet hours and pause are owner-managed global automation controls, including
+timed queue prompts. Omitting `--for` pauses indefinitely. Outgoing subscriptions
+send signed project events with delivery logs and retries; configure only intended
+recipients. `webhooks list` includes deliveries. Phone notification quiet hours
+are separate from automation quiet hours.
+
+## Project hooks
+
+```sh
+loom hooks list
+loom hooks enable
+loom hooks test turn-finished
+loom hooks disable
+```
+
+All four accept `--project`. Executables live at `.loom/hooks/turn-finished`,
+`needs-you` and `run-completed`; they receive JSON on stdin with bounded runtime.
+Owner consent lives outside the repo and defaults off. Read the scripts before
+enabling or testing: test executes the hook. Test exits 1 on failure or 124 on timeout.
 
 ## Webhook signing and payloads
 
