@@ -100,3 +100,16 @@ it("checks Node, Git, npm's real prefix permissions, and actual free disk withou
   expect(missing.npm).toMatchObject({ ok: false, prefix: null, needsSudo: null });
   expect(missing.disk.freeBytes).toBeGreaterThan(0);
 });
+
+it("explains supported installs and how to install Grok Code without launching anything", async () => {
+  const run = vi.fn(); const installer = new SetupInstaller(run);
+  await expect(installer.install("grok-code", () => {})).rejects.toThrow("Loom can install codex, claude-code or opencode. Grok Code: install it from docs.x.ai, then run `grok` once to sign in.");
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(["nope", "grok", "grok-code", null, {}])("limits Grok installation advice to Grok requests (%j)", async kind => {
+  const run = vi.fn(), installer = new SetupInstaller(run);
+  const expected = "Loom can install codex, claude-code or opencode." + (kind === "grok" || kind === "grok-code" ? " Grok Code: install it from docs.x.ai, then run `grok` once to sign in." : "");
+  await expect(installer.install(kind, () => {})).rejects.toMatchObject({ message: expected, status: 400 });
+  expect(run).not.toHaveBeenCalled();
+});

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { spawn } from "./process.js";
-import { AGENT_INSTALLS, nodeOk, type InstallKind } from "./setup.js";
+import { AGENT_INSTALLS, unsupportedInstallMessage, nodeOk, type InstallKind } from "./setup.js";
 import { loomHome } from "./registry.js";
 import { forgetProbes } from "../adapters/base.js";
 
@@ -71,7 +71,7 @@ export class SetupInstaller {
   close(): void { this.controller.abort(); }
 
   async install(kind: unknown, emit: (event: InstallEvent) => void): Promise<InstallResult> {
-    if (typeof kind !== "string" || !Object.hasOwn(AGENT_INSTALLS, kind)) throw new SetupInstallError("unknown install kind", 400);
+    if (typeof kind !== "string" || !Object.hasOwn(AGENT_INSTALLS, kind)) throw new SetupInstallError(unsupportedInstallMessage(kind), 400);
     const selected = kind as InstallKind;
     if (this.active.has(selected)) throw new SetupInstallError("an install for this kind is already running", 409);
     if (this.controller.signal.aborted) throw new SetupInstallError("daemon is shutting down", 503);

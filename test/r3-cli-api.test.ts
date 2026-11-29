@@ -155,7 +155,7 @@ describe("2.1 API and CLI configuration", () => {
     const made = await client.newProject({ name: "Library starter", template: "library", agents: [{ kind: "echo" }] });
     expect(fs.existsSync(path.join(made.project.dir, "index.test.js"))).toBe(true);
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: made.project.dir, encoding: "utf8" })).toBe("");
-    expect((await client.initTemplates()).templates.map(t => t.name)).toEqual(["web", "node", "library", "api", "cli", "static", "python"]);
+    expect((await client.initTemplates()).templates.map(t => t.name)).toEqual(["web", "api", "library", "cli", "python"]);
   });
   it("validates an invalid disk edit even while the runtime holds a good config", async () => {
     const file = path.join(dir, ".loom/config.json"), original = fs.readFileSync(file, "utf8");
@@ -207,4 +207,16 @@ describe("2.1 API and CLI configuration", () => {
     await done;
     expect(lines(out)[0].result.structuredContent.project).toBe(pid);
   });
+});
+
+it.each(["web", "api", "library", "cli", "python"])("creates a committed %s starter through POST /api/projects/new without replacing its files", async template => {
+  const response = await rest("/api/projects/new", "POST", { name: `Reviewed ${template}`, template, agents: [{ kind: "echo" }] });
+  expect(response.status).toBe(200);
+  const { project } = await response.json();
+  const { projectGit } = await import("../src/core/project-creation.js");
+  expect(await projectGit(["status", "--porcelain"], project.dir)).toBe("");
+  expect(fs.readFileSync(path.join(project.dir, "README.md"), "utf8")).toBe(fs.readFileSync(path.join(root, "templates", template, "README.md"), "utf8"));
+  const ignore = fs.readFileSync(path.join(project.dir, ".gitignore"), "utf8");
+  expect(ignore).toBe(fs.readFileSync(path.join(root, "templates", template, "gitignore"), "utf8"));
+  expect(ignore).toContain(".loom/*\n!.loom/shared/\n");
 });

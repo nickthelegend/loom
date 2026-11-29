@@ -26,6 +26,10 @@ export class NoProjectError extends Error {
   }
 }
 
+export function quoteDirectory(dir: string, platform = process.platform): string {
+  return platform === "win32" ? `"${dir}"` : "'" + dir.replaceAll("'", "'\\''") + "'";
+}
+
 export async function resolveCurrentProject(client: DaemonClient): Promise<ProjectStatus> {
   const dir = currentProjectDir();
   if (!dir) throw new NoProjectError();

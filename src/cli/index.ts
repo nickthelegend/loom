@@ -368,32 +368,10 @@ const setup = program.command("setup")
     console.log(opts.json ? JSON.stringify(report, null, 2) : formatOnboarding(report));
   });
 setup.command("install <kind>")
-  .description("install codex, claude-code, opencode or grok-code on the daemon's machine")
+  .description("install codex, claude-code or opencode on the daemon's machine")
   .action(async (kind: string) => {
     const result = await (await ensureDaemon()).installAgent(kind);
     console.log(`${kind} installed: ${result.version}`);
-  });
-
-program
-  .command("try")
-  .description("try Loom with a scripted, offline, free demo project")
-  .option("--dir <path>", "demo directory (default: <projectsRoot>/loom-demo)")
-  .option("--no-open", "print the URL without opening a browser")
-  .option("--agents <n>", "number of demo agents in a new project (1–8)", "3")
-  .action(async (opts: { dir?: string; open: boolean; agents: string }) => {
-    const agents = Number(opts.agents);
-    if (!Number.isInteger(agents) || agents < 1 || agents > 8) fail("agents must be an integer from 1 to 8");
-    const client = await ensureDaemon();
-    const { project } = await client.tryProject({ ...(opts.dir ? { dir: path.resolve(opts.dir) } : {}), agents });
-    const url = `${client.baseUrl}/app?tour=1#p/${encodeURIComponent(project.id)}`;
-    console.log(`Demo — scripted, offline, free\n${url}`);
-    console.log(`Project: ${project.dir}\nAgents: ${project.agents.map(a => `${a.id}@${a.options?.model ?? "demo-smart"}`).join(", ")}`);
-    const quotedDir = process.platform === "win32" ? `"${project.dir}"` : "'" + project.dir.replaceAll("'", "'\\''") + "'";
-    console.log(`\nNext:\n  cd ${quotedDir}\n  loom send "add dark mode" --agent ${project.agents[0]!.id} --wait\n  loom send "add a todo filter" --wait\n  loom log`);
-    if (opts.open) {
-      const { openInBrowser } = await import("../hub/supabase-client.js");
-      openInBrowser(url);
-    }
   });
 
 program
@@ -431,11 +409,12 @@ program
   .command("init")
   .description("make the current directory a Loom project")
   .option("--name <name>", "project name (default: directory name)")
-  .option("--template <name>", "starter template: web, node or library")
-  .option("--list-templates", "list built-in starter templates")
-  .option("--gitignore", "add .loom/ to .gitignore without asking")
+  .option("--template <name>", "alias for --starter")
+  .option("--list-templates", "alias for --list-starters")
+  .option("-y, --yes", "accept Loom ignore rules and the starter first commit without prompting")
+  .option("--gitignore", "add Loom ignore rules without asking")
   .option("--no-gitignore", "leave .gitignore alone")
-  .action(async (opts: { name?: string; gitignore?: boolean; template?: string; listTemplates?: boolean }) => {
+  .action(async (opts: { name?: string; yes?: boolean; gitignore?: boolean; template?: string; listTemplates?: boolean }) => {
     if (opts.listTemplates) {
       const { starterTemplates } = await import("../core/starter-templates.js");
       for (const t of starterTemplates()) console.log(`${t.name} — ${t.description}`);
@@ -453,9 +432,8 @@ program
     for (const line of applied) console.log(pc.dim(`  ${line}`));
     const cfg = readProjectConfig(dir);
     for (const w of cfg ? agentConfigWarnings(cfg) : []) console.log(pc.yellow(`! ${w}`));
-    await offerGitignore(dir, opts.gitignore ?? defaults.gitignore);
+    await offerGitignore(dir, opts.gitignore ?? (opts.yes ? true : defaults.gitignore));
     console.log(pc.dim("\nedit .loom/config.json to add/remove agents or change roles"));
-    console.log(pc.dim("then: loom chat"));
   });
 
 program

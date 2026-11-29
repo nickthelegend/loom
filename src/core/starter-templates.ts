@@ -3,39 +3,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProjectCreationError } from "./project-creation.js";
 
-const starters: Array<{ name: string; description: string; files: Record<string, string> }> = [
-  { name: "web", description: "A dependency-free HTML and JavaScript page", files: {
-    "index.html": '<!doctype html>\n<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>My app</title><body><h1>Hello, Loom</h1><button id="hello">Say hello</button><script type="module" src="./main.js"></script></body></html>\n',
-    "main.js": 'document.querySelector("#hello").onclick = () => { document.querySelector("h1").textContent = "Ready to build"; };\n',
-  } },
-  { name: "node", description: "A Node HTTP server with a health endpoint", files: {
-    "package.json": '{"private":true,"type":"module","scripts":{"start":"node server.js","test":"node --test"},"engines":{"node":">=22"}}\n',
-    "server.js": 'import { createServer } from "node:http";\ncreateServer((_req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true })); }).listen(Number(process.env.PORT || 3000), "127.0.0.1");\n',
-  } },
-  { name: "library", description: "An ES module library with a Node test", files: {
-    "package.json": '{"private":true,"type":"module","exports":"./index.js","scripts":{"test":"node --test"},"engines":{"node":">=22"}}\n',
-    "index.js": 'export const greet = (name) => `Hello, ${name}`;\n',
-    "index.test.js": 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { greet } from "./index.js";\ntest("greets by name", () => assert.equal(greet("Loom"), "Hello, Loom"));\n',
-  } },
-];
-
+const starters: Array<{ name: string; description: string; files: Record<string, string> }> = [];
 for (const [name, description] of [
+  ["web", "An accessible static site with a content check"],
   ["api", "A JSON API with health and not-found tests"],
+  ["library", "An ES module library with a Node test"],
   ["cli", "A command-line tool with argument tests"],
-  ["static", "An accessible static site with a content check"],
   ["python", "A dependency-free Python module and unit tests"],
 ]) {
-  // These ship as files beside dist/; an install without them (a bare dist/, the runner image) just offers fewer
-  // starters instead of failing to load
   const dir = fileURLToPath(new URL(`../../templates/${name}/`, import.meta.url));
   if (!fs.existsSync(dir)) continue;
-  starters.push({ name: name!, description: description!, files: Object.fromEntries(fs.readdirSync(dir).map(f => [f, fs.readFileSync(path.join(dir, f), "utf8")])) });
+  // npm strips .gitignore; ship it as gitignore and restore the name on apply.
+  const files = Object.fromEntries(fs.readdirSync(dir).filter(f => fs.statSync(path.join(dir, f)).isFile()).map(f => [f === "gitignore" ? ".gitignore" : f, fs.readFileSync(path.join(dir, f), "utf8")]));
+  starters.push({ name: name!, description: description!, files });
 }
+export const starterName = (name: unknown) => name === "node" ? "api" : name === "static" ? "web" : name;
 
 export const starterTemplates = () => starters.map(({ name, description }) => ({ name, description }));
 export function starterTemplate(name: unknown) {
-  const found = starters.find(t => t.name === name);
-  if (!found) throw new ProjectCreationError(`unknown template "${String(name)}"; choose ${starters.map(t => t.name).join(", ")}`);
+  const found = starters.find(t => t.name === starterName(name));
+  if (!found) throw new ProjectCreationError(`unknown starter "${String(name)}"; choose ${starters.map(t => t.name).join(", ")}`);
   return found;
 }
 

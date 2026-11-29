@@ -422,3 +422,7 @@ export async function setupReport(): Promise<SetupReport> {
 export function machineName(): string {
   return os.hostname().replace(/\.local$/, "");
 }
+
+export function unsupportedInstallMessage(kind: unknown): string {
+  return "Loom can install codex, claude-code or opencode." + (kind === "grok" || kind === "grok-code" ? " Grok Code: install it from docs.x.ai, then run `grok` once to sign in." : "");
+}

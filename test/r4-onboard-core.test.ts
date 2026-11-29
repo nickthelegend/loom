@@ -56,7 +56,7 @@ it("does not follow readiness symlinks or count dependency directories as source
   fs.mkdirSync(path.join(dir, "node_modules")); fs.writeFileSync(path.join(dir, "node_modules", "large"), Buffer.alloc(1024));
   expect((await projectReadiness(dir)).checks.find(c => c.id === "size")?.ok).toBe(true);
 });
-it.each(["api", "cli", "static", "python"])("creates the %s starter and runs its own tests", name => {
+it.each(["api", "cli", "web", "python"])("creates the %s starter and runs its own tests", name => {
   expect(starterTemplates().some(t => t.name === name)).toBe(true);
   const dir = tmpDir("r4-template"); applyStarterTemplate(dir, name);
   const output = name === "python" ? execFileSync("python3", ["-m", "unittest", "discover"], { cwd: dir, encoding: "utf8" }) : execFileSync(process.execPath, ["--test"], { cwd: dir, encoding: "utf8" });
@@ -110,4 +110,102 @@ it("qualifies provider model ids even when their own id starts with the provider
   await providerGuideStep("test", { provider: "r4prefix" });
   expect(await providerGuideStep("default", { provider: "r4prefix", model: "r4prefix/x" })).toMatchObject({ model: "r4prefix/r4prefix/x" });
   expect(readModelRouting().aliases.default).toBe("r4prefix/r4prefix/x");
+});
+
+it.each([
+  ["go.mod", "module example.com/demo", "Go", "go test ./..."],
+  ["Cargo.toml", '[package]\nname = "demo"', "Rust", "cargo test"],
+  ["Makefile", "test:\n\t@echo checked", "Make", "make test"],
+  ["Gemfile", 'gem "rake"', "Ruby", "bundle exec rake test"],
+  ["Gemfile", 'gem "rspec"', "Ruby", "bundle exec rspec"],
+  ["pom.xml", "<project/>", "Java", "mvn test"],
+  ["build.gradle", "plugins {}", "Java / Gradle", "gradle test"],
+  ["deno.json", "{}", "Deno", "deno test"],
+  ["composer.json", '{"scripts":{"test":"phpunit"}}', "PHP", "composer test"],
+])("detects readiness for %s without suggesting npm", async (file, contents, stack, command) => {
+  const dir = tmpDir("stack-ready"); fs.writeFileSync(path.join(dir, file), contents);
+  const report = await projectReadiness(dir);
+  expect(report.stack).toBe(stack); expect(report.testCommand).toBe(command);
+  expect(report.checks.find(c => c.id === "tests")).toMatchObject({ label: "Tests", ok: true, detail: `Run \`${command}\`.` });
+});
+
+it("counts a dirty committed repository as ready and upgrades legacy ignores without hiding shared files", async () => {
+  const { projectGit } = await import("../src/core/project-creation.js");
+  const dir = tmpDir("dirty-ready"); applyStarterTemplate(dir, "api");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "keep-me\n.loom/\n");
+  await projectGit(["init"], dir); await projectGit(["add", "."], dir);
+  await projectGit(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "seed"], dir);
+  expect((await projectReadiness(dir)).checks.find(c => c.id === "ignore")?.ok).toBe(true);
+  fs.writeFileSync(path.join(dir, "dirty.txt"), "work in progress");
+  const before = await projectReadiness(dir);
+  expect(before.checks.find(c => c.id === "git")).toMatchObject({ ok: true, note: "1 uncommitted change" });
+  const fixed = await projectReadiness(dir, true);
+  expect(fixed.score).toBe(100);
+  expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf8")).toContain("keep-me\n");
+  expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf8")).toContain(".loom/*\n!.loom/shared/\n");
+  await expect(projectGit(["check-ignore", ".loom/log.db"], dir)).resolves.toContain(".loom/log.db");
+  await expect(projectGit(["check-ignore", ".loom/shared/templates/x.md"], dir)).rejects.toThrow();
+  expect((await projectReadiness(dir, true)).applied).toEqual([]);
+});
+
+it.each(["web", "api", "library", "cli", "python"])("applies the %s starter with passing tests and at least 80 readiness", async name => {
+  const { execFileSync: execute, findExecutable } = await import("../src/core/process.js");
+  const dir = tmpDir("starter-ready"); applyStarterTemplate(dir, name);
+  const python = findExecutable("python3") ?? findExecutable("python");
+  const output = name === "python" ? execute(python!, ["-m", "unittest", "discover"], { cwd: dir, encoding: "utf8" }) : execute(process.execPath, ["--test"], { cwd: dir, encoding: "utf8" });
+  expect(typeof output).toBe("string");
+  const readiness = await projectReadiness(dir);
+  expect(readiness.score).toBeGreaterThanOrEqual(80);
+  if (name === "web") expect(readiness.stack).toBe("static site");
+  expect(fs.readFileSync(path.join(dir, "README.md"), "utf8").trimEnd().split("\n")).toHaveLength(10);
+  expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain(name === "python" ? "python -m unittest discover" : "npm test");
+});
+
+it("keeps starter aliases working without listing duplicate starters", () => {
+  expect(starterTemplates().map(t => t.name)).toEqual(["web", "api", "library", "cli", "python"]);
+  const node = tmpDir("alias-node"), staticSite = tmpDir("alias-static");
+  applyStarterTemplate(node, "node"); applyStarterTemplate(staticSite, "static");
+  expect(fs.existsSync(path.join(node, "server.test.js"))).toBe(true);
+  expect(fs.existsSync(path.join(staticSite, "site.test.js"))).toBe(true);
+});
+
+it("omits an unknown stack from readiness and drafts plain project instructions", async () => {
+  const { formatReadiness } = await import("../src/cli/r4-onboard.js");
+  const dir = tmpDir("unknown-ready");
+  const report = await projectReadiness(dir);
+  expect(report.stack).toBe(""); expect(report.draft).toContain("## Project\nRead the existing code before changing it.");
+  expect(report.draft).not.toContain("needs instructions");
+  await projectReadiness(dir, true);
+  expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe(report.draft);
+  const text = formatReadiness(report);
+  expect(text).toContain("1 of 5 checks passed · 20/100\n");
+  expect(text).toContain("Size: 0 B in 0 files.");
+  expect(text).toContain("Next: loom ready --fix to draft AGENTS.md and add the Loom ignore rule");
+});
+
+it("summarizes an untracked dependency directory as one uncommitted change", async () => {
+  const { projectGit } = await import("../src/core/project-creation.js");
+  const dir = tmpDir("ready-untracked-directory");
+  await projectGit(["init"], dir);
+  await projectGit(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "seed"], dir);
+  fs.mkdirSync(path.join(dir, "node_modules"));
+  for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(dir, "node_modules", `${i}.js`), "dependency");
+  expect((await projectReadiness(dir)).checks.find(c => c.id === "git")).toMatchObject({ ok: true, note: "1 uncommitted change" });
+});
+
+it.each(["\n", "\r\n"])("removes the legacy ignore line and its comment with %j newlines", async newline => {
+  const dir = tmpDir("ready-legacy-comment");
+  fs.writeFileSync(path.join(dir, ".gitignore"), ["keep-me", "# Loom's local state (event log, attachments, machine config)", ".loom/", "other", ""].join(newline));
+  await projectReadiness(dir, true);
+  expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(`keep-me${newline}other${newline}.loom/*\n!.loom/shared/\n`);
+  expect((await projectReadiness(dir, true)).applied).toEqual([]);
+});
+
+it.each(["instructions", "ignore"])("names only the available %s fix in the readiness footer", async missing => {
+  const { formatReadiness } = await import("../src/cli/r4-onboard.js");
+  const dir = tmpDir("ready-one-fix");
+  if (missing === "instructions") fs.writeFileSync(path.join(dir, ".gitignore"), ".loom/*\n!.loom/shared/\n");
+  else fs.writeFileSync(path.join(dir, "AGENTS.md"), "Keep changes focused.");
+  const footer = formatReadiness(await projectReadiness(dir)).split("\n").at(-1);
+  expect(footer).toBe(`Next: loom ready --fix to ${missing === "instructions" ? "draft AGENTS.md" : "add the Loom ignore rule"}, then loom ready`);
 });

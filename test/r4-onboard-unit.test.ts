@@ -48,7 +48,7 @@ it('every listed CLI id prints exactly its guide', async () => {
   registerR4Onboard(program, { ensureDaemon: async () => { throw new Error('offline command must not contact daemon'); }, currentProject: async () => ({ id: 'p' }) });
   await program.parseAsync(['guide'], { from: 'user' });
   const listed = output.pop()!.split('\n').map(line => line.split(' — ')[0]);
-  for (const id of listed) { await program.parseAsync(['guide', id!], { from: 'user' }); expect(output.pop()).toBe(helpGuides().find(g => g.id === id)!.body); }
+  for (const id of listed) { await program.parseAsync(['guide', id!], { from: 'user' }); expect(output.pop()).toBe(helpGuides().find(g => (g.id === "templates" ? "starters" : g.id) === id)!.body); }
 });
 it('the provider route creates one alias agent whose next real adapter turn uses the changed model', async () => {
   const requested: string[] = [];
@@ -85,4 +85,75 @@ it('repeated memory scenarios leave one decision in the real log and brain', asy
     expect(log.list({ kinds: ['decision'] }).filter(e => e.payload.text === demoMemory)).toHaveLength(1);
     expect(brain.list().filter(m => m.text === demoMemory)).toHaveLength(1);
   } finally { log.close(); }
+});
+
+it('names the running demo and its watch command when a second scenario is requested', async () => {
+  const dir = makeProjectDir(); fs.writeFileSync(path.join(dir, '.loom', 'demo.json'), '{}');
+  const runtime = { info: { dir }, config: { agents: [1, 2, 3].map(i => ({ id: `demo-${i}`, kind: 'demo' })) }, anyBusy: () => true, orchestra: { active: () => ({ id: 'run-1', goal: 'Add dark mode and write tests' }) } } as unknown as ProjectRuntime;
+  await expect(runScenario(runtime, 'memory')).rejects.toThrow('the demo is still running "Add dark mode and write tests" — loom orchestra run-1 --watch, then try again');
+});
+
+it('bounds a 300-model picker and filters by substring while preserving metadata and the suggested model', async () => {
+  const { modelChoices, modelMenu } = await import('../src/cli/r4-onboard.js');
+  const models = Array.from({ length: 300 }, (_, i) => ({ id: `model-${i}`, free: i % 2 === 0, inputCost: i % 2 ? 0.01 : 0, contextLength: 32000 }));
+  const menu = modelMenu(models, '', 'model-299');
+  expect(menu.split('\n').length).toBeLessThanOrEqual(20);
+  expect(modelChoices(models, '', 'model-299')[0]!.id).toBe('model-299');
+  expect(modelChoices(models, 'DEL-29').map(m => m.id)).toEqual(['model-29', ...Array.from({ length: 10 }, (_, i) => `model-29${i}`)]);
+  expect(menu).toContain('priced'); expect(menu).toContain('free'); expect(menu).toContain('32,000 context');
+});
+
+it('saves provider setup without requiring a current project or printing hundreds of models', async () => {
+  const { providerSession, modelMenu } = await import('../src/cli/r4-onboard.js');
+  const calls: string[] = [], output: string[] = [];
+  const models = Array.from({ length: 300 }, (_, i) => ({ id: `model-${i}`, free: true, contextLength: 32000 }));
+  const client = { providers: async () => ({ providers: [{ id: 'openrouter', label: 'OpenRouter' }] }), onboard: { provider: async (step: string) => { calls.push(step); return { models: models.map(m => m.id) }; } }, api: async () => ({ models }), listProjects: async () => ({ projects: [] }) } as unknown as import('../src/daemon/client.js').DaemonClient;
+  await providerSession(client, async () => { throw new Error('no project'); }, async () => '1', async () => 'test-key', async (choices, suggested) => { output.push(modelMenu(choices, '', suggested)); return suggested!; }, s => output.push(s));
+  expect(calls).toEqual(['key', 'test', 'default']);
+  expect(output.at(-1)).toBe('Saved. Add it to a project later with loom agents:add model.');
+  expect(output.join('\n')).not.toContain('Provider id'); expect(output.join('\n')).not.toContain('test-key');
+  expect(output[2]!.split('\n').length).toBeLessThanOrEqual(20);
+});
+
+it('explains where to find guides when this install has no bundled docs', async () => {
+  const exists = fs.existsSync;
+  vi.spyOn(fs, 'existsSync').mockImplementation(file => file instanceof URL && file.pathname.endsWith('/docs/help/') ? false : exists(file));
+  const output: string[] = []; vi.spyOn(console, 'log').mockImplementation(text => output.push(String(text)));
+  const program = new Command();
+  registerR4Onboard(program, { ensureDaemon: async () => { throw new Error('offline'); }, currentProject: async () => ({ id: 'p' }) });
+  await program.parseAsync(['guide'], { from: 'user' });
+  expect(output).toEqual(['This install has no bundled guides — see https://github.com/nickthelegend/loom/tree/main/docs/help']);
+});
+
+it('keeps a demo intact when reset confirmation is declined', async () => {
+  const { runTry } = await import('../src/cli/r4-onboard.js');
+  const create = vi.fn(); const confirm = vi.fn(async () => false);
+  const client = { listProjects: async () => ({ projects: [] }), tryProject: create } as unknown as import('../src/daemon/client.js').DaemonClient;
+  const output: string[] = []; vi.spyOn(console, 'log').mockImplementation(text => output.push(String(text)));
+  await runTry(client, { reset: true, open: false }, confirm);
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('[y/N]'));
+  expect(create).not.toHaveBeenCalled(); expect(output).toEqual(['Demo kept. Next: loom try --no-open']);
+});
+
+it('does not launch a browser when try output is redirected and quotes its directory', async () => {
+  const { runTry } = await import('../src/cli/r4-onboard.js');
+  const browser = await import('../src/hub/supabase-client.js');
+  const open = vi.spyOn(browser, 'openInBrowser').mockImplementation(() => {});
+  const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+  Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: false });
+  try {
+    const output: string[] = []; vi.spyOn(console, 'log').mockImplementation(text => output.push(String(text)));
+    const dir = "/tmp/tutorial's project";
+    const client = { baseUrl: 'http://localhost', tryProject: async () => ({ project: { id: 'demo', dir, agents: [{ id: 'demo-1' }] } }) } as unknown as import('../src/daemon/client.js').DaemonClient;
+    await runTry(client, {});
+    expect(open).not.toHaveBeenCalled();
+    const { quoteDirectory } = await import('../src/cli/common.js');
+    expect(output.join('\n')).toContain(`cd ${quoteDirectory(dir)}`);
+    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
+    await runTry(client, {});
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
+    else delete process.stdout.isTTY;
+  }
 });

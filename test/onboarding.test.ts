@@ -42,10 +42,10 @@ afterEach(async () => { await daemon?.close(); vi.unstubAllEnvs(); });
 it("starts entirely incomplete, with ordered stable UI actions and optional sharing", async () => {
   const report = await client.onboarding();
   expect(report.dismissed).toBe(false);
-  expect(report.steps.map(s => s.id)).toEqual(["demo", "agent", "project", "message", "fleet", "phone", "skills", "share"]);
-  expect(report.steps.map(s => s.action)).toEqual(["try", "install-agent", "open-project", "send-message", "run-fleet", "pair-phone", "skills", "share"]);
+  expect(report.steps.map(s => s.id)).toEqual(["demo", "tutorial", "agent", "project", "message", "fleet", "phone", "skills", "share"]);
+  expect(report.steps.map(s => s.action)).toEqual(["try", "tutorial", "install-agent", "open-project", "send-message", "run-fleet", "pair-phone", "skills", "share"]);
   expect(report.steps.every(s => !s.done && s.detail.length > 0)).toBe(true);
-  expect(report.steps.filter(s => s.optional).map(s => s.id)).toEqual(["share"]);
+  expect(report.steps.filter(s => s.optional).map(s => s.id)).toEqual(["tutorial", "share"]);
 });
 
 it("counts a demo marker and a registered project, but a demo agent alone only means tried", async () => {
@@ -173,4 +173,23 @@ it("derives sharing from a successfully minted team invite and reloads its metad
     await daemon.close(); await start();
     expect((await step("share")).done).toBe(true);
   } finally { await team.stop(); await hub.close(); }
+});
+
+it("adds the optional tutorial without replacing old actions, fills fleet agent ids, and gives the help footer", async () => {
+  const { formatOnboarding } = await import("../src/core/onboarding.js");
+  await client.addProject(makeProjectDir({ agents: [{ id: "plan-echo", kind: "echo" }, { id: "build-echo", kind: "echo" }] }));
+  const report = await client.onboarding();
+  expect(report.steps.map(s => s.id)).toEqual(["demo", "tutorial", "agent", "project", "message", "fleet", "phone", "skills", "share"]);
+  expect(report.steps.find(s => s.id === "tutorial")).toMatchObject({ action: "tutorial", optional: true, done: false });
+  expect(report.steps.filter(s => s.id !== "tutorial").map(s => s.action)).toEqual(["try", "install-agent", "open-project", "send-message", "run-fleet", "pair-phone", "skills", "share"]);
+  const output = formatOnboarding(report);
+  expect(output).toContain("--workers plan-echo,build-echo"); expect(output).not.toContain("<agent1>");
+  expect(output).toContain("loom providers:guide"); expect(output).toContain("loom tutorial");
+  expect(output).toContain("Stuck? loom doctor · loom guide");
+});
+
+it("describes a completed tutorial as finished", async () => {
+  const { saveTutorialProgress } = await import("../src/core/help/tutorial.js");
+  saveTutorialProgress({ completed: ["send", "steer", "fleet", "memory"] });
+  expect(await step("tutorial")).toMatchObject({ done: true, detail: "Tutorial finished" });
 });

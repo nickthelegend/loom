@@ -32,10 +32,15 @@ export function projectSlug(name: string): string {
   return slug;
 }
 
+/** Shared default for new projects and offline demos. */
+export function projectsRoot(): string {
+  return path.resolve(readDaemonConfig()?.projectsRoot ?? (process.env.LOOM_HOME ? path.join(process.env.LOOM_HOME, "projects") : path.join(os.homedir(), "Loom Projects")));
+}
+
 /** mkdir reserves the name atomically, including against another request. */
 export function reserveProjectDirectory(name: string): string {
   const slug = projectSlug(name);
-  const root = path.resolve(readDaemonConfig()?.projectsRoot ?? path.join(os.homedir(), "Loom Projects"));
+  const root = projectsRoot();
   fs.mkdirSync(root, { recursive: true });
   const dir = path.join(root, slug);
   try { fs.mkdirSync(dir); }
@@ -118,8 +123,8 @@ export function projectGit(args: string[], dir: string, opts: { progress?: (text
 }
 
 export async function initializeProject(dir: string, name: string, git: boolean): Promise<void> {
-  fs.writeFileSync(path.join(dir, "README.md"), `# ${name}\n`, { flag: "wx" });
-  fs.writeFileSync(path.join(dir, ".gitignore"), ".loom/\n", { flag: "wx" });
+  try { fs.writeFileSync(path.join(dir, "README.md"), `# ${name}\n`, { flag: "wx" }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  try { fs.writeFileSync(path.join(dir, ".gitignore"), ".loom/\n", { flag: "wx" }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
   if (!git) return;
   await projectGit(["init"], dir);
   const identity: string[] = [];

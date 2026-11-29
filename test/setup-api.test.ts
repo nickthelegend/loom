@@ -114,12 +114,12 @@ it("loom setup prints derived progress and JSON; setup install calls only the is
   });
   const text = (await cli(["setup"])).stdout;
   expect(text).toContain("Get started"); expect(text).toContain("○ Try the demo");
-  expect(text).toContain("loom try"); expect(text).toContain("--workers");
+  expect(text).toContain("loom try"); expect(text).toContain("Add two agents to a project with loom agents:add, then run loom compare.");
   expect(JSON.parse((await cli(["setup", "--json"])).stdout)).toEqual(await client.onboarding());
   await client.addProject(makeProjectDir());
   expect((await cli(["setup"])).stdout).toContain("✓ Open a project");
   expect((await cli(["setup", "install", "codex"])).stdout).toContain("codex installed: fake 2.0");
-  await expect(cli(["setup", "install", "nope"])).rejects.toThrow("unknown install kind");
+  await expect(cli(["setup", "install", "nope"])).rejects.toThrow("Loom can install codex, claude-code or opencode.");
   fail = true;
   await expect(cli(["setup", "install", "codex"])).rejects.toThrow("notice");
 });

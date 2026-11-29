@@ -22,14 +22,15 @@ describe("2.1 starter templates", () => {
   });
   it("rejects unknown templates, collisions and symlinks without overwriting or partial files", () => {
     const dir = tmpDir("r3-collision");
-    fs.writeFileSync(path.join(dir, "main.js"), "keep");
+    fs.writeFileSync(path.join(dir, "index.html"), "keep");
     expect(() => applyStarterTemplate(dir, "web")).toThrow(/template could not be written/);
-    expect(fs.readdirSync(dir)).toEqual(["main.js"]);
-    expect(fs.readFileSync(path.join(dir, "main.js"), "utf8")).toBe("keep");
-    expect(() => applyStarterTemplate(dir, "../../bad")).toThrow(/unknown template/);
+    expect(fs.readdirSync(dir)).toEqual(["index.html"]);
+    expect(fs.readFileSync(path.join(dir, "index.html"), "utf8")).toBe("keep");
+    expect(() => applyStarterTemplate(dir, "../../bad")).toThrow(/unknown starter/);
+    fs.renameSync(path.join(dir, "index.html"), path.join(dir, "main.js"));
     fs.symlinkSync(path.join(dir, "main.js"), path.join(dir, "index.html"));
     expect(() => applyStarterTemplate(dir, "web")).toThrow();
-    expect(fs.readFileSync(path.join(dir, "main.js"), "utf8")).toBe("keep");
+    expect(fs.readFileSync(path.join(dir, "index.html"), "utf8")).toBe("keep");
   });
 });
 
