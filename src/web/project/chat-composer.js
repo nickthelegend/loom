@@ -5,31 +5,73 @@ import { toast } from '../notifications.js';
 import { openMenu } from '../menus.js';
 import { state } from '../state.js';
 
+// The composer captures its own draft writer without reaching through a later chat's DOM.
+var draftOwners = new WeakMap();
+export function draftOwner(box){ return draftOwners.get(box); }
+
 export function createChatComposer(view) {
   var base = '/api/projects/' + encodeURIComponent(view.pid) + '/chats/' + encodeURIComponent(view.chat);
-  var pins = [], expanded = {}, revision = 0, draftLoad, writes = Promise.resolve(), blocked = false;
+  var pins = [], expanded = {}, revision = 0, draftLoad, writes = Promise.resolve();
   var initialBox, initialValue;
+  var key = 'loomDraft:' + view.pid + ':' + view.chat, metaKey = key + ':state';
   function here(){ return typeof document !== 'undefined' && document && state.pid === view.pid && state.chat === view.chat && document.getElementById('box') === initialBox; }
+  function localDraft(){
+    try {
+      var meta = JSON.parse(localStorage.getItem(metaKey) || 'null');
+      var text = localStorage.getItem(key);
+      // Older versions stored plain text only. Keep that format readable by them.
+      if (text !== null && (!meta || meta.text !== text)) return { text: text, legacy: true };
+      return meta;
+    } catch (e) { return null; }
+  }
+  function storeDraft(draft){
+    try { localStorage.setItem(key, draft.text); localStorage.setItem(metaKey, JSON.stringify(draft)); } catch (e) {}
+  }
+  function rememberDraft(text){
+    var previous = localDraft();
+    var draft = { text: text, at: Math.max(Date.now(), (previous && previous.at || 0) + 1), revision: revision, pending: true };
+    storeDraft(draft);
+    return draft;
+  }
   function loadDraft(){
     if (draftLoad) return draftLoad;
     initialBox = document.getElementById('box'); initialValue = initialBox ? initialBox.value : '';
+    if (initialBox) draftOwners.set(initialBox, { saveDraft: saveDraft, rememberDraft: rememberDraft, restoreDraft: restoreDraft });
     draftLoad = api(base + '/draft').then(function(j){
       revision = j.revision;
+      var local = localDraft();
+      // A pending local write (including an empty sent-message tombstone) is newer
+      // than our last server copy. Synced copies use the server's revision clock.
+      var keep = local && (local.legacy ? !j.revision || local.text === j.draft : local.pending || local.revision >= j.revision);
+      var text = keep ? local.text : j.revision ? j.draft : initialValue;
+      if (!keep) storeDraft({ text: text, at: Date.now(), revision: revision, pending: false });
       if (here() && initialBox.value === initialValue) {
-        initialBox.value = j.revision ? j.draft : initialValue;
+        initialBox.value = text;
         view.resize();
-        var form = document.getElementById('cform'); if (form) form.classList.toggle('hastext', !!initialBox.value.trim());
-        if (!j.revision && initialValue) saveDraft(initialValue);
+        var form = document.getElementById('cform'); if (form) form.classList.toggle('hastext', !!text.trim());
       }
-    }).catch(function(err){ blocked = true; toast('Draft sync: ' + err.message); });
+      if (keep && (local.pending || local.legacy) || !j.revision && text) saveDraft(text);
+    }).catch(function(){ draftLoad = null; toast('Draft kept on this device. Loom will retry when you edit or reopen this chat.'); });
     return draftLoad;
   }
+  function restoreDraft(text){
+    var local = localDraft(), newer = local && local.text;
+    return saveDraft(newer && newer !== text ? text + '\n\n' + newer : text);
+  }
   function saveDraft(text){
-    var ready = loadDraft();
+    var saved = rememberDraft(text), ready = loadDraft();
+    function put(){ return api(base + '/draft', { method: 'PUT', body: JSON.stringify({ draft: text, revision: revision }) }); }
     writes = writes.then(function(){ return ready; }).then(function(){
-      if (blocked) return;
-      return api(base + '/draft', { method: 'PUT', body: JSON.stringify({ draft: text, revision: revision }) }).then(function(j){ revision = j.revision; });
-    }).catch(function(err){ blocked = true; toast('Draft kept locally. ' + err.message); });
+      return put().catch(function(){
+        // Refresh the revision after a failed or uncertain write, then retry once.
+        return api(base + '/draft').then(function(j){ revision = j.revision; return put(); });
+      }).then(function(j){
+        revision = j.revision;
+        var latest = localDraft();
+        if (latest && latest.at === saved.at) storeDraft({ text: text, at: saved.at, revision: revision, pending: false });
+      });
+    }).catch(function(){ toast('Draft kept on this device. Loom will retry when you edit or reopen this chat.'); });
+    return writes;
   }
   function paintExpanded(){
     if (!here()) return;
@@ -80,7 +122,7 @@ export function createChatComposer(view) {
     }).catch(function(err){ toast(err.message); });
   }
   function copyChat(){ api(base + '/markdown').then(function(j){ copyText(j.markdown); toast('Chat Markdown copied'); }).catch(function(err){ toast(err.message); }); }
-  return { loadDraft, saveDraft, refresh, toggleTool, paintExpanded, messageItems, bookmarks, copyChat };
+  return { loadDraft, saveDraft, rememberDraft, restoreDraft, refresh, toggleTool, paintExpanded, messageItems, bookmarks, copyChat };
 }
 
 /** Named saved prompts use the same library as Prompts; every placeholder gets a field. */

@@ -12,7 +12,7 @@ import { api,pairFromHash } from './connection.js';
 import { clog } from './console.js';
 import { labelIcons } from './icons.js';
 import { closeMenu } from './menus.js';
-import { bootstrapAdmin,openShortcuts,route,setFocusMode,takePermalink,typingInField } from './navigation.js';
+import { bootstrapAdmin,openShortcuts,route,takePermalink,typingInField } from './navigation.js';
 import { stopTitleFlash,toast } from './notifications.js';
 import { openPalette } from './palette.js';
 import { runCommand } from './commands.js';
@@ -22,8 +22,7 @@ import { clearShell,isDesktop,mq } from './shell.js';
 import { state } from './state.js';
 import { loadLoomPad,loadUpdate } from './statusbar.js';
 import { openTaskModal } from './tasks.js';
-import { enterWorkspace,inWorkspace,installPaneMode,makeChatsDraggable,paneId,renderWorkspace,workspaceCommand } from './workspace.js';
-import { isSplitShortcut } from './splits.js';
+import { inWorkspace,installPaneMode,makeChatsDraggable,paneId,renderWorkspace,workspaceCommand } from './workspace.js';
 
   installWorkspaceR4();
   restoreWorkspace();
@@ -56,6 +55,7 @@ import { isSplitShortcut } from './splits.js';
     } catch (e) { /* MutationObserver always present in target browsers */ }
     enhance(document);
     document.addEventListener("keydown", function(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key !== "Enter" && e.key !== " ") return;
       var el = document.activeElement;
       if (el && el.matches && el.matches(SEL)) { e.preventDefault(); el.click(); }
@@ -106,6 +106,7 @@ import { isSplitShortcut } from './splits.js';
   mq.addEventListener("change", function(){ clearShell(); route(); });
 
   document.addEventListener("keydown", function(e){
+    if (e.isComposing || e.keyCode === 229) return;
     if (isGuest()) return;
     // ⌘K / Ctrl+K — the command palette, from anywhere (even mid-type)
     if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
@@ -117,25 +118,11 @@ import { isSplitShortcut } from './splits.js';
       if (state.openFind && state.token && !document.querySelector(".scrim")) { e.preventDefault(); state.openFind(); }
       return;
     }
-    // ⌘. — focus mode
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ".") {
-      if (state.token && isDesktop()) { e.preventDefault(); setFocusMode(!document.documentElement.classList.contains("focusmode")); }
-      return;
-    }
     if ((e.key === "[" || e.key === "]") && !e.metaKey && !e.ctrlKey && !e.altKey && state.jumpPrompt && !typingInField(e.target) && !document.querySelector(".scrim")) {
       e.preventDefault(); state.jumpPrompt(e.key === "[" ? -1 : 1); return;
     }
     if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && state.token && !typingInField(e.target) && !document.querySelector(".scrim")) {
       e.preventDefault(); openShortcuts(); return;
-    }
-    // ⌘⇧V / Ctrl+Shift+V — the prompt manager, even mid-type (that's when you want it)
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === "v" || e.key === "V")) {
-      if (state.openPrompts && !document.querySelector(".scrim")) { e.preventDefault(); state.openPrompts(); }
-      return;
-    }
-    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "`" || e.key === "~")) {
-      if (state.toggleTerm) { e.preventDefault(); state.toggleTerm(); }
-      return;
     }
     if ((e.key === "n" || e.key === "p") && !e.metaKey && !e.ctrlKey && !e.altKey &&
         isDesktop() && state.token && !typingInField(e.target) && !document.querySelector(".scrim")) {
@@ -150,6 +137,7 @@ import { isSplitShortcut } from './splits.js';
   // build has no loomNative, so this is a no-op there.
   if (window.loomNative && window.loomNative.onMenu) {
     window.loomNative.onMenu(function(item){
+      if (document.querySelector(".scrim")) return;
       if (inWorkspace()) return workspaceCommand(item);
       if (!state.token) return;
       // The shell asking for a command to be run where you can see it — the
@@ -200,11 +188,6 @@ import { isSplitShortcut } from './splits.js';
   else {
     if (paneId()) installPaneMode(state, runCommand);
     makeChatsDraggable();
-    // ⌘D / ⌘⇧D in a plain window: split it into the workspace (a pane hands it to the workspace instead)
-    if (!paneId()) document.addEventListener("keydown", function(e){
-      if (!state.token || document.querySelector(".scrim") || !isDesktop()) return;
-      if (isSplitShortcut(e, /Mac|iPhone|iPad/.test(navigator.platform || ""))) { e.preventDefault(); enterWorkspace(e.shiftKey ? "column" : "row"); }
-    });
     bootstrapAdmin().then(function(){
       return pairFromHash();
     }).then(function(paired){

@@ -5,6 +5,53 @@ import { esc } from './format.js';
 import { labelOf } from './agents.js';
 
 
+/** Own one modal's keyboard, focus and dismissal lifecycle. Returns its close function. */
+export function openDialog(scrim, opts){
+  opts = opts || {};
+  var previous = document.activeElement, closed = false, backdropDown = false;
+  var dialog = scrim.querySelector('[role="dialog"], [role="alertdialog"], .modal, .palette') || scrim;
+  if (!dialog.hasAttribute('role')) dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  if (opts.label) dialog.setAttribute('aria-label', opts.label);
+  dialog.tabIndex = -1;
+  function top(){ var all = document.querySelectorAll('.scrim'); return all[all.length - 1] === scrim; }
+  function focusable(){ return Array.from(dialog.querySelectorAll('button, input, textarea, select, summary, a[href], [tabindex]')).filter(function(el){ var collapsed = el.closest('details:not([open])'); return el.type !== 'hidden' && !el.disabled && el.tabIndex >= 0 && (!collapsed || el === collapsed.querySelector('summary')) && !el.closest('[hidden]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'; }); }
+  function close(){
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', key, true);
+    scrim.removeEventListener('mousedown', pointerDown);
+    scrim.removeEventListener('click', backdrop);
+    scrim.remove();
+    if (previous && previous.isConnected) previous.focus();
+    if (opts.onClose) opts.onClose();
+  }
+  function key(e){
+    if (!scrim.isConnected) { close(); return; }
+    if (e.isComposing || e.keyCode === 229 || !top()) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+    else if (e.key === 'Enter' && opts.onEnter) opts.onEnter(e);
+    else if (e.key === 'Tab') {
+      var nodes = focusable(), first = nodes[0] || dialog, last = nodes[nodes.length - 1] || dialog;
+      if (!dialog.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first || document.activeElement === dialog : document.activeElement === last || document.activeElement === dialog)) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      }
+    }
+  }
+  function pointerDown(e){ backdropDown = e.target === scrim; }
+  function backdrop(e){
+    var dismiss = backdropDown && e.target === scrim && top();
+    backdropDown = false;
+    if (dismiss) close();
+  }
+  if (!scrim.isConnected) document.body.appendChild(scrim);
+  document.addEventListener('keydown', key, true);
+  scrim.addEventListener('mousedown', pointerDown);
+  scrim.addEventListener('click', backdrop);
+  (opts.focus || focusable()[0] || dialog).focus();
+  return close;
+}
+
   // a request that fails after the page is gone (a closed tab, a torn-down test window) has no one to tell
   /**
    * A composer menu opens upward from the card. With the Orchestrate cast
@@ -25,8 +72,7 @@ import { labelOf } from './agents.js';
    */
   /**
    * Say what's wrong inside the dialog that's wrong, beside its buttons — a
-   * toast lands behind the dialog, at the bottom of the window, where nobody
-   * is looking while they fill a form in. Empty message clears it.
+   * toast may be far from the field the user is editing. Empty message clears it.
    */
   function modalErr(root, msg, focusEl){
     if (!root) return;
@@ -57,16 +103,19 @@ import { labelOf } from './agents.js';
         '<div class="cfa"><button type="button" class="btn sm ghost" data-cf="0">Cancel</button>' +
         '<button type="button" class="btn sm ' + (opts.danger ? "cfdanger" : "primary") + '" data-cf="1">' + esc(opts.ok || "Continue") + "</button></div></div>";
       document.body.appendChild(scrim);
-      function done(v){ document.removeEventListener("keydown", key, true); if (scrim.parentNode) scrim.parentNode.removeChild(scrim); resolve(v); }
-      function key(e){
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
-        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
-      }
-      document.addEventListener("keydown", key, true);
-      scrim.onmousedown = function(e){ if (e.target === scrim) done(false); };
+      function done(v){ resolve(v); close(); }
+      var cancel = scrim.querySelector('[data-cf="0"]'), ok = scrim.querySelector('[data-cf="1"]');
+      var close = openDialog(scrim, {
+        focus: opts.danger ? cancel : ok,
+        onEnter: function(e){
+          e.preventDefault(); e.stopImmediatePropagation();
+          done(opts.danger ? document.activeElement === ok : document.activeElement !== cancel);
+        },
+        onClose: function(){ resolve(false); }
+      });
       scrim.querySelector('[data-cf="1"]').onclick = function(){ done(true); };
       scrim.querySelector('[data-cf="0"]').onclick = function(){ done(false); };
-      setTimeout(function(){ var b = scrim.querySelector('[data-cf="1"]'); if (b) b.focus(); }, 0);
+
     });
   }
   /**
@@ -99,29 +148,35 @@ import { labelOf } from './agents.js';
       var input = scrim.querySelector(".cfin");
       input.value = opts.value || "";
       if (opts.placeholder) input.placeholder = opts.placeholder;
-      function done(v){ document.removeEventListener("keydown", key, true); if (scrim.parentNode) scrim.parentNode.removeChild(scrim); resolve(v); }
+      function done(v){ resolve(v); close(); }
       function ok(){
         var v = input.value;
         if (opts.required && !v.trim()) { input.focus(); input.classList.add("bad"); return; }
         done(v);
       }
-      function key(e){
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); }
-        else if (e.key === "Enter" && (!multi || e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); ok(); }
-      }
-      document.addEventListener("keydown", key, true);
-      scrim.onmousedown = function(e){ if (e.target === scrim) done(null); };
+      var close = openDialog(scrim, {
+        focus: input,
+        onEnter: function(e){
+          if (!multi || e.metaKey || e.ctrlKey) { e.preventDefault(); e.stopImmediatePropagation(); ok(); }
+        },
+        onClose: function(){ resolve(null); }
+      });
       scrim.querySelector('[data-cf="1"]').onclick = ok;
       scrim.querySelector('[data-cf="0"]').onclick = function(){ done(null); };
-      setTimeout(function(){ input.focus(); input.select(); }, 0);
+      input.select();
     });
   }
-  function toast(msg){ if (typeof document === "undefined" || !document) return; var t = document.getElementById("toast"); if (!t) return;
+  function toast(msg, action){ if (typeof document === "undefined" || !document) return; var t = document.getElementById("toast"); if (!t) return;
     // while the daemon is down the banner says so once; polls don't each toast it
     if (state.daemonUp === false && /Can’t reach Loom|Failed to fetch|Load failed|NetworkError/i.test(String(msg))) return;
     rememberNotification(msg);
     t.textContent = msg;
-    t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, 2600); }
+    if (action) {
+      var button = document.createElement('button'); button.className = 'btn xs'; button.textContent = action.label;
+      button.onclick = function(){ clearTimeout(t._t); t.classList.remove('show'); action.run(); };
+      t.appendChild(button);
+    }
+    t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, action ? 10000 : 2600); }
 
   /** Assertive screen-reader announcement for high-stakes moments (an agent
    *  needs you). Cleared then re-set so repeats are re-announced. */
@@ -288,11 +343,9 @@ export function openNotificationHistory(){
     scrim.querySelector('[data-history]').innerHTML = rows.length ? rows.map(function(r, i){ return '<div class="notification-entry"><time>' + esc(new Date(r.at).toLocaleString()) + '</time><div>' + esc(r.text) + '</div>' + (r.project ? '<button class="btn xs ghost" data-open-notification="' + i + '">Open chat</button>' : '') + '</div>'; }).join('') : '<p>No notifications yet. Messages shown by Loom will appear here.</p>';
     scrim.querySelectorAll('[data-open-notification]').forEach(function(b){ b.onclick = function(){ var r = rows[Number(b.dataset.openNotification)]; close(); location.hash = '#p/' + encodeURIComponent(r.project) + '/c/' + encodeURIComponent(r.chat || 'main'); }; });
   }
-  function close(){ scrim.remove(); document.removeEventListener('keydown', key); window.removeEventListener('loom-notification', draw); window.removeEventListener('storage', draw); }
-  function key(e){ if (e.key === 'Escape') close(); }
+  var close = openDialog(scrim, { onClose: function(){ window.removeEventListener('loom-notification', draw); window.removeEventListener('storage', draw); } });
   scrim.querySelector('[data-close]').onclick = close;
   scrim.querySelector('[data-clear]').onclick = function(){ try { localStorage.removeItem(HISTORY_KEY); } catch (e) {} draw(); };
-  scrim.onclick = function(e){ if (e.target === scrim) close(); };
-  document.addEventListener('keydown', key); window.addEventListener('loom-notification', draw); window.addEventListener('storage', draw);
+  window.addEventListener('loom-notification', draw); window.addEventListener('storage', draw);
   draw(); scrim.querySelector('[data-close]').focus();
 }

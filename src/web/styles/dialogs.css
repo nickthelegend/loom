@@ -1597,3 +1597,9 @@
   .ops-fields label{display:flex;align-items:center;gap:8px;font-size:12px}
   .ops-fields input{width:85px;background:var(--muted);color:var(--foreground);border:1px solid var(--border);border-radius:5px;padding:6px}
   .ops-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow-y:auto}
+
+/* Model settings keep editable values legible in both themes and narrow panes. */
+.mrrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.mrrow input{flex:1 1 120px;min-width:0;width:100%;background:var(--input);color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius);padding:8px}
+.mrrow button{flex:0 0 auto}
+.ops-action-status{display:block;white-space:pre-wrap;margin:6px 0;color:var(--muted-foreground)}

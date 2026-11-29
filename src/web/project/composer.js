@@ -1,5 +1,5 @@
 import { openSafety } from '../safety.js';
-import { useTemplate } from "./chat-composer.js";
+import { draftOwner,useTemplate } from "./chat-composer.js";
 import { devMode } from '../mode.js';
 import { forecastChip,usageMeter } from '../usage.js';
 import { agentGlyph,agentLabel,agentSub,labelOf } from '../agents.js';
@@ -45,10 +45,22 @@ export function createComposer(view) {
      * to end. When the turn can't take it (it just ended, or the agent can't steer), the daemon
      * queues it and says why — nothing is lost either way.
      */
+    function restore(full, box, drafts){
+      // Capture the owning draft store before a request: the mounted chat may change.
+      if (!box.isConnected || document.getElementById("box") !== box) {
+        if (drafts) (drafts.restoreDraft || drafts.saveDraft)(full);
+        return;
+      }
+      box.value = box.value && box.value !== full ? full + "\n\n" + box.value : full;
+      autosizeBox();
+      if (drafts) drafts.saveDraft(box.value);
+      else view.saveDraft();
+    }
+
     function steer(){
       var target = steerTarget();
       if (!target) return send();
-      var box = document.getElementById("box");
+      var box = document.getElementById("box"), drafts = view.chatComposer || draftOwner(box);
       var text = (box.value || "").trim();
       if (!text && !view.attach.length) return;
       if (view.attach.some(function(a){ return a.uploading; })) { toast("still uploading\u2026"); return; }
@@ -64,13 +76,13 @@ export function createComposer(view) {
         })
         .catch(function(err){
           toast(err.message);
-          if (!box.value) { box.value = full; autosizeBox(); view.saveDraft(); } // keep what you wrote
+          restore(full, box, drafts);
         });
     }
 
     function send(){
       if (state.cmode === "orch" && devMode()) return view.sendOrchestra();
-      var box = document.getElementById("box");
+      var box = document.getElementById("box"), drafts = view.chatComposer || draftOwner(box);
       var text = (box.value || "").trim();
       var template = /^\/template\s+(.+)$/i.exec(text);
       if (template) return useTemplate(template[1].trim(), function(value){ box.value = value; autosizeBox(); view.saveDraft(); });
@@ -109,11 +121,10 @@ export function createComposer(view) {
       // project checkout, outside the run's worktrees.
       var orun = view.orchRunForChat();
       if (orun && orun.status !== "aborted") {
-        api("/api/projects/" + view.pid + "/orchestra/" + encodeURIComponent(orun.id) + "/reply", {
+        return api("/api/projects/" + view.pid + "/orchestra/" + encodeURIComponent(orun.id) + "/reply", {
           method: "POST", body: JSON.stringify({ text: full }),
-        }).then(function(j){ if (j && j.run) view.mergeOrchRun(j.run); view.refresh(); })
-          .catch(function(err){ toast(err.message); });
-        return;
+        }).then(function(j){ if (j && j.run) view.mergeOrchRun(j.run); view.refresh(); return true; })
+          .catch(function(err){ toast(err.message); restore(full, box, drafts); return false; });
       }
 
       // A bridge is driven, not handed a turn: Loom types into Antigravity's or
@@ -124,16 +135,18 @@ export function createComposer(view) {
         // A bridge types into someone else's window; Loom can't brief it into
         // plan mode, so say so rather than let the switch quietly lie.
         toast(plan ? "plan mode doesn\u2019t reach bridges \u2014 typing into " + sel.id + " as-is" : "typing into " + sel.id + "\u2026");
-        api("/api/projects/" + view.pid + "/bridge/" + encodeURIComponent(sel.id) + "/ask", {
+        var bridgeSend = api("/api/projects/" + view.pid + "/bridge/" + encodeURIComponent(sel.id) + "/ask", {
           method: "POST", body: JSON.stringify({ text: full, chat: view.chatId }),
-        }).then(function(){ view.refresh(); }).catch(function(err){
+        }).then(function(){ view.refresh(); return true; }).catch(function(err){
           // The bridge's own words ("log in from its window", "launch it
           // with…") are the actionable part; don't bury them.
           toast(err.message);
+          restore(full, box, drafts);
           view.refresh();
+          return false;
         });
         view.refresh();
-        return;
+        return bridgeSend;
       }
 
       // AUTO mode: don't pick an agent — let the dynamic router decide who takes
@@ -143,20 +156,19 @@ export function createComposer(view) {
       if (state.auto && !plan) {
         var achip = document.getElementById("cagent");
         if (achip) achip.classList.add("routing");
-        api("/api/projects/" + view.pid + "/route", { method: "POST", body: JSON.stringify({ task: full, spec: "auto", chat: view.chatId }) })
-          .then(view.refresh).catch(function(err){ toast(err.message); })
-          .then(function(){ if (achip) achip.classList.remove("routing"); });
-        return;
+        return api("/api/projects/" + view.pid + "/route", { method: "POST", body: JSON.stringify({ task: full, spec: "auto", chat: view.chatId }) })
+          .then(function(){ view.refresh(); return true; }).catch(function(err){ toast(err.message); restore(full, box, drafts); return false; })
+          .then(function(sent){ if (achip) achip.classList.remove("routing"); return sent; });
       }
 
       // Something is already running, or prompts are already lined up: this
       // one joins the queue rather than being refused or jumping the line.
       if (view.wouldQueue()) {
-        view.queueFromComposer(full, plan).catch(function(err){
+        return view.queueFromComposer(full, plan).then(function(){ return true; }).catch(function(err){
           toast(err.message);
-          box.value = full; autosizeBox(); view.saveDraft(); // a refused queue leaves what you wrote where you wrote it
+          restore(full, box, drafts);
+          return false;
         });
-        return;
       }
 
       // One send on the wire at a time. Each is a handoff and then a message,
@@ -181,15 +193,18 @@ export function createComposer(view) {
         // Show who's on it straight away; the first thing the agent logs or
         // types takes the line over from here.
         var who = (!state.auto && state.selected) || (state.project && state.project.holder) || p.holder;
-        if (who && view.historyLoaded && !(result && result.queued)) { view.liveFor(who); view.drawEmpty(); view.stickOrFlag(true); }
+        if (box.isConnected && who && view.historyLoaded && !(result && (result.queued || result.continuityStatus === "overflow" || result.continuityStatus === "outcome_unknown"))) { view.liveFor(who); view.drawEmpty(); view.stickOrFlag(true); }
         view.refresh();
-        if (result && result.continuityStatus === "overflow") showContinuityOverflow(view, result);
+        if (result && result.continuityStatus === "overflow") showContinuityOverflow(view, result, function(){ restore(full, box, drafts); });
         else if (result && result.continuityStatus === "outcome_unknown") toast("Native delivery outcome is uncertain. Review Brain continuity diagnostics before retrying.");
+        return !(result && (result.continuityStatus === "overflow" || result.continuityStatus === "outcome_unknown"));
       }).catch(function(err){
-        if (err && err.offline) { var bx = document.getElementById("box"); if (bx && !bx.value) { bx.value = full; autosizeBox(); } view.holdForReconnect(full); return; }
+        if (err && err.offline) { restore(full, box, drafts); if (box.isConnected) view.holdForReconnect(full); return false; }
         toast(err.message);
-        if (!box.value) { box.value = full; autosizeBox(); view.saveDraft(); }
+        restore(full, box, drafts);
+        return false;
       });
+      return lastSend;
     }
 
 
@@ -283,6 +298,7 @@ export function createComposer(view) {
      * walk the rows that have a mousedown action.
      */
     function pickerKeys(e){
+      if (e.isComposing || e.keyCode === 229) return;
       var m = document.getElementById("cmenu");
       if (!m || m.style.display === "none" || !view.menuState || view.menuState.kind !== "agentmenu") return;
       var rows = Array.prototype.slice.call(m.querySelectorAll("[data-auto],[data-ai]"));
@@ -367,13 +383,13 @@ export function createComposer(view) {
     // Static, and every one runs something real — no decorative commands.
     function slashCommands(){
       return [
-        { label: "Use template (/template name)", sub: "saved prompts with a field for every variable", icon: ICONS.bookmark, run: function(){
+        { dev: true, label: "Use template (/template name)", sub: "saved prompts with a field for every variable", icon: ICONS.bookmark, run: function(){
           api('/api/templates').then(function(j){ openMenu(100, 100, [{ head: 'Templates' }].concat(j.templates.map(function(p){ return { label: p.title, run: function(){ useTemplate(p.id, function(value){ var box = document.getElementById('box'); box.value = value; autosizeBox(); view.saveDraft(); }); } }; }))); }).catch(function(err){ toast(err.message); });
         } },
         { label: "Ask on the side (/btw)", sub: "a quick question that stays out of this thread", icon: ICONS.chat, run: function(){
             var box = document.getElementById("box");
             var t = (box.value || "").trim();
-            box.value = ""; autosizeBox();
+            box.value = ""; autosizeBox(); view.clearDraft();
             openSide(view.pid, view.chatId || "main", t, sideWho());
           } },
         { label: "New task", sub: "hand work to one or more agents", icon: ICONS.tasks, run: function(){ openTaskModal(view.pid); } },
@@ -381,16 +397,17 @@ export function createComposer(view) {
             var box = document.getElementById("box");
             var t = (box.value || "").trim();
             if (!t) { toast("type the decision first, then /"); return; }
-            box.value = ""; autosizeBox();
+            box.value = ""; autosizeBox(); view.clearDraft();
+            var drafts = view.chatComposer || draftOwner(box);
             api("/api/projects/" + view.pid + "/decisions", { method: "POST", body: JSON.stringify({ text: t }) })
               .then(function(){ toast("decision saved to the brain"); if (typeof view.refreshBrain === "function") view.refreshBrain(); })
-              .catch(function(err){ toast(err.message); });
+              .catch(function(err){ toast(err.message); restore(t, box, drafts); });
           } },
-        { label: "Pick a model", sub: "for " + (state.selected || "this agent"), icon: ICONS.gear, run: openModelMenu },
+        { dev: true, label: "Pick a model", sub: "for " + (state.selected || "this agent"), icon: ICONS.gear, run: openModelMenu },
         { label: "Attach a file", sub: "any file, up to 12 MB", icon: ICONS.file, run: function(){ var f = document.getElementById("cfile"); if (f) f.click(); } },
-        { label: "Browse skills", sub: "install one, or turn one on", icon: ICONS.spark, run: function(){ openSkillsModal(view.pid); } },
-        { label: "MCP servers", sub: "browse the registry and install", icon: ICONS.plug, run: function(){ openMcpModal(view.pid); } },
-        { label: "Saved prompts", sub: "insert one (\u2318\u21e7V)", icon: ICONS.clipboard, run: function(){ setTimeout(function(){ if (state.openPrompts) state.openPrompts(); }, 0); } },
+        { dev: true, label: "Browse skills", sub: "install one, or turn one on", icon: ICONS.spark, run: function(){ openSkillsModal(view.pid); } },
+        { dev: true, label: "MCP servers", sub: "browse the registry and install", icon: ICONS.plug, run: function(){ openMcpModal(view.pid); } },
+        { dev: true, label: "Saved prompts", sub: "insert one (\u2318\u21e7V)", icon: ICONS.clipboard, run: function(){ setTimeout(function(){ if (state.openPrompts) state.openPrompts(); }, 0); } },
         { label: "Plan mode", sub: "write a plan, change no code", icon: ICONS.plan, run: function(){ var b = document.getElementById("planbtn"); if (b) b.click(); } },
         { label: "New chat", sub: "a fresh thread in this project", icon: ICONS.chat, run: function(){ var row = document.querySelector('[data-newchat="' + view.pid + '"]'); if (row) row.click(); else toast("open the project in the sidebar to start a chat"); } },
         { label: "Find in this chat", sub: "\u2318F", icon: ICONS.search, run: function(){ if (state.openFind) state.openFind(); } },
@@ -400,7 +417,7 @@ export function createComposer(view) {
               .then(function(){ toast("sent /compact"); }).catch(function(err){ toast(err.message); });
           } },
         { label: "Export this chat", sub: "as Markdown", icon: ICONS.download, run: function(){ if (state.exportThread) state.exportThread(); } },
-      ].concat(skillSlashItems());
+      ].filter(function(item){ return devMode() || !item.dev; }).concat(devMode() ? skillSlashItems() : []);
     }
 
     /**
@@ -588,6 +605,7 @@ export function createComposer(view) {
         if (sb){
           sb.oninput = function(){ render(sb.value); };
           sb.onkeydown = function(e){
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "ArrowDown") { e.preventDefault(); hi = Math.min(rowsNow.length - 1, hi + 1); mark(); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); hi = Math.max(0, hi - 1); mark(); return; }
             if (e.key === "Enter"){
@@ -855,10 +873,11 @@ export function createComposer(view) {
       box.setAttribute("data-bound", "1");
       autosizeBox();
 
-      box.addEventListener("input", function(){ autosizeBox(); scanTrigger(); scheduleSkillSuggest(box.value); form.classList.toggle("hastext", !!box.value.trim()); view.saveDraft(); view.recall.i = -1; });
+      box.addEventListener("input", function(){ autosizeBox(); scanTrigger(); scheduleSkillSuggest(box.value); form.classList.toggle("hastext", !!box.value.trim()); var drafts = view.chatComposer || draftOwner(box); if (drafts) drafts.rememberDraft(box.value); view.saveDraft(); view.recall.i = -1; });
       view.restoreDraft();
       loadSkillCache();
       box.addEventListener("keydown", function(e){
+        if (e.isComposing || e.keyCode === 229) return;
         // Menu open: arrows move, Enter/Tab accept, Esc closes.
         if (view.menuState && view.menuState.items && view.menuState.items.length && (view.menuState.kind === "file" || view.menuState.kind === "cmd")) {
           if (e.key === "ArrowDown") { e.preventDefault(); view.menuState.sel = (view.menuState.sel + 1) % view.menuState.items.length; renderMenu(view.menuState.items, view.menuState.kind === "cmd" ? "actions" : "files"); return; }
@@ -908,6 +927,7 @@ export function createComposer(view) {
       if (!state.escBound) {
         state.escBound = true;
         document.addEventListener("keydown", function(ev){
+          if (ev.isComposing || ev.keyCode === 229) return;
           if (ev.key !== "Escape" || !state.escMenu) return;
           var mm = document.getElementById("cmenu");
           if (!mm || mm.style.display === "none") return;
@@ -984,7 +1004,7 @@ export function createComposer(view) {
         if (document.getElementById("loommenu")) { closeMenu(); return; } // click again to close
         var r = moreB.getBoundingClientRect();
         var items = [
-          { label: "MCP servers", icon: ICONS.plug, hint: "connect", run: function(){ toggleComposerPanel("mcp"); } },
+          { dev: true, label: "MCP servers", icon: ICONS.plug, hint: "connect", run: function(){ toggleComposerPanel("mcp"); } },
           { label: "Skills", icon: ICONS.spark, hint: skillHint(), run: function(){ toggleComposerPanel("skills"); } },
           { sep: true },
           { head: "transcript" },
@@ -1432,6 +1452,7 @@ export function createComposer(view) {
     }
 
     function promptKey(e){
+      if (e.isComposing || e.keyCode === 229) return;
       var n = view.prompts.rows.length;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -1610,7 +1631,10 @@ export function createComposer(view) {
         '<div class="modalbody" id="mcpbody"><div class="loader"><i></i><i></i><i></i><i></i></div></div></div>';
       document.body.appendChild(scrim);
       function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); }
-      function onKey(e){ if (e.key === "Escape") close(); }
+      function onKey(e){
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Escape") close();
+      }
       document.addEventListener("keydown", onKey);
       scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
       document.getElementById("mcx").onclick = close;
@@ -1803,7 +1827,10 @@ export function createComposer(view) {
       document.body.appendChild(scrim);
       // what you switched on or installed shows on More, its hint and the "/" menu at once
       function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); refreshSkillCount(); }
-      function onKey(e){ if (e.key === "Escape") close(); }
+      function onKey(e){
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Escape") close();
+      }
       document.addEventListener("keydown", onKey);
       scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
       document.getElementById("skx").onclick = close;

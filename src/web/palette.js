@@ -40,6 +40,7 @@ import { openScoreboard } from './project/scoreboard.js';
 
     function close(){ clearTimeout(to); reqId++; scrim.remove(); document.removeEventListener("keydown", onKey, true); }
     function onKey(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") { e.preventDefault(); close(); return; }
       if (e.key === "ArrowDown") { e.preventDefault(); move(1); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return; }
@@ -61,8 +62,8 @@ import { openScoreboard } from './project/scoreboard.js';
     }
     function shq(s){ return "'" + String(s).replace(/'/g, "'\\''") + "'"; } // POSIX single-quote
 
-    var CMDS = buildCommands().concat(workspaceCommands());
-    loadLayoutCommands(function(items){ if (scrim.isConnected) { CMDS = CMDS.concat(items); draw(); } });
+    var CMDS = buildCommands().concat(devMode() ? workspaceCommands() : []);
+    if (devMode()) loadLayoutCommands(function(items){ if (scrim.isConnected) { CMDS = CMDS.concat(items); draw(); } });
     /**
      * Every command the menu bar has, by the same names (commands.js), with
      * its shortcut — plus the project-scoped panels and a jump to any project.
@@ -79,8 +80,8 @@ import { openScoreboard } from './project/scoreboard.js';
         if (state.openSubagents) C.push({ icon: ICONS.agents, label: "Subagents", sub: "dock", run: function(){ state.openSubagents(); } });
       }
       if (pid) editorItems(pid, null, ICONS.code, 4).forEach(function(it){ C.push({ icon: it.icon, label: it.label, sub: "this project", run: it.run }); });
-      C.push({ icon: ICONS.star, label: "Model scoreboard", sub: "which model wins, at what cost", run: function(){ openScoreboard(pid || null); } });
-      C.push({ icon: ICONS.console, label: "Diagnostics", sub: "loom doctor", run: function(){ openSettingsModal("diagnostics"); } });
+      if (dev) C.push({ dev: true, icon: ICONS.star, label: "Model scoreboard", sub: "which model wins, at what cost", run: function(){ openScoreboard(pid || null); } });
+      if (dev) C.push({ dev: true, icon: ICONS.console, label: "Diagnostics", sub: "loom doctor", run: function(){ openSettingsModal("diagnostics"); } });
       (state.projects || []).forEach(function(p){
         if (p.id === pid || !state.selectProject) return;
         C.push({ icon: ICONS.folder, label: "Open project " + p.name, sub: "project", run: function(){ state.selectProject(p.id); } });

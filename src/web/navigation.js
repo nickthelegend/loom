@@ -9,9 +9,7 @@ import { renderProject } from './project.js';
 import { isDesktop,renderShell } from './shell.js';
 import { root,state } from './state.js';
 import { applyTheme } from './theme.js';
-import { ICONS } from './icons.js';
-import { COMMANDS } from './commands.js';
-import { shortcutLabel,shortcutFor } from './shortcuts.js';
+import { openSettingsModal } from './settings.js';
 import { esc } from './format.js';
 import { toast } from './notifications.js';
 import { isGuest,renderGuest } from './share-live.js';
@@ -66,34 +64,8 @@ import { isGuest,renderGuest } from './share-live.js';
     return go;
   }
 
-  /** Every key Loom listens for, on one sheet (press ?). */
-  function openShortcuts(){
-    if (document.querySelector(".scrim")) return;
-    var rows = [
-      ["Commands · this device", COMMANDS.filter(function(c){ return !!shortcutFor(c); }).map(function(c){ return [shortcutLabel(c), c.label]; })],
-      ["In the composer", [["Enter", "Send"], ["⇧Enter", "New line"], ["↑ / ↓", "Walk through what you sent here (empty box)"], ["@", "Mention a file"], ["/", "Actions"]]],
-      ["Navigation", [["N / P", "New task / New project (outside text fields)"], ["[ / ]", "Previous / next prompt"], ["?", "This sheet"], ["Esc", "Close a menu, dialog or find"]]],
-      ["Find", [["Enter / ⇧Enter", "Previous / next match"]]],
-    ];
-    rows.push(["Right-click", [["Messages", "Copy, retry, quote, branch, save as a prompt"], ["Code blocks", "Copy code, put it in the composer"],
-      ["Files", "Open, mention in chat, copy path" + (window.loomNative ? ", reveal" : "")], ["Projects & chats", "Settings, rename, pin, archive, export"]]]);
-    var scrim = document.createElement("div");
-    scrim.className = "scrim";
-    scrim.innerHTML = '<div class="modal kbmodal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">' +
-      '<div class="modalhead">' + ICONS.keyboard + ' Keyboard shortcuts<button class="iconbtn" id="kbx" aria-label="close">' + ICONS.x + "</button></div>" +
-      '<div class="modalbody kbgrid">' + rows.map(function(g){
-        return '<div class="kbsec"><div class="kbh">' + esc(g[0]) + "</div>" + g[1].map(function(r){
-          return '<div class="kbrow"><span class="kbd">' + esc(r[0]) + "</span><span>" + esc(r[1]) + "</span></div>";
-        }).join("") + "</div>";
-      }).join("") + '</div><div class="modalfoot"><span class="spacer"></span><button type="button" class="btn xs outline" id="kbtour">Take the tour again</button></div></div>';
-    document.body.appendChild(scrim);
-    function close(){ scrim.remove(); document.removeEventListener("keydown", onKey, true); }
-    document.getElementById("kbtour").onclick = function(){ close(); setTimeout(function(){ startTour(true); }, 50); };
-    function onKey(e){ if (e.key === "Escape" || e.key === "?") { e.preventDefault(); e.stopPropagation(); close(); } }
-    document.addEventListener("keydown", onKey, true);
-    scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
-    document.getElementById("kbx").onclick = close;
-  }
+  /** One editable shortcut surface for ?, the palette and the native menu. */
+  function openShortcuts(){ openSettingsModal("shortcuts"); }
   /**
    * The first-run tour: a spotlight on the three things that make Loom Loom,
    * one at a time. Shown once per device, when a project is open; replayable
@@ -119,6 +91,7 @@ import { isGuest,renderGuest } from './share-live.js';
       shade.remove(); card.remove(); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", place);
     }
     function key(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
       else if ((e.key === "Enter" || e.key === "ArrowRight") && card.contains(document.activeElement)) { e.preventDefault(); e.stopPropagation(); next(); }
     }

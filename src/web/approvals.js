@@ -105,6 +105,7 @@ import { state } from './state.js';
 
   /** Enter in a card's reason box denies with that reason. */
   function approvalKey(ev){
+    if (ev.isComposing || ev.keyCode === 229) return;
     if (ev.key !== "Enter" || !ev.target.classList || !ev.target.classList.contains("apwhy")) return;
     ev.preventDefault();
     var d = ev.target.closest(".apcard").querySelector('[data-apact="deny"]');
@@ -140,11 +141,19 @@ import { state } from './state.js';
 
   function drawApPop(){
     var pop = document.getElementById("appop"); if (!pop) return;
+    var drafts = Array.from(pop.querySelectorAll('.apwhy')).map(function(input){ return { id: input.closest('.apcard').getAttribute('data-approval'), value: input.value, start: input.selectionStart, end: input.selectionEnd, focus: document.activeElement === input }; });
     var list = pendingApprovals();
     pop.innerHTML = '<div class="appoph">Waiting on you <span class="bn">' + list.length + "</span>" +
       '<span class="spacer"></span><button class="iconbtn" id="appopx" type="button" title="close">' + ICONS.x + "</button></div>" +
       '<div class="appopl">' + (list.length ? list.map(function(a){ return approvalCard(a, { open: true }); }).join("")
         : '<div class="pmempty">Nothing waiting \u2014 every tool call has its answer.</div>') + "</div>";
+    pop.querySelectorAll('.apwhy').forEach(function(input){
+      var saved = drafts.find(function(d){ return d.id === input.closest('.apcard').getAttribute('data-approval'); });
+      if (!saved) return;
+      input.value = saved.value;
+      if (saved.focus) input.focus();
+      input.setSelectionRange(saved.start, saved.end);
+    });
   }
 
   function apPopAway(ev){

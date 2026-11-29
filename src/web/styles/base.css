@@ -506,7 +506,7 @@
   /* ── Toast (floating tier) ────────────────────────────── */
   .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;
     overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-  #toast{position:fixed;left:50%;transform:translateX(-50%) translateY(6px);bottom:94px;z-index:20;
+  #toast{position:fixed;left:50%;transform:translateX(-50%) translateY(6px);bottom:94px;z-index:300;
     background:var(--glass);color:var(--popover-foreground);
     border:1px solid var(--glass-border);border-radius:var(--radius);
     backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
@@ -591,3 +591,5 @@
   color:var(--foreground);margin-right:2px}
 .msg.user .usteer{font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--muted-foreground);
   border:1px solid var(--border);border-radius:6px;padding:0 5px;margin-right:4px}
+
+  #toast button{pointer-events:auto;margin-left:10px}

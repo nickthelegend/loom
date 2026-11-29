@@ -1,7 +1,8 @@
 import { api } from '../connection.js';
+import { openDialog } from '../notifications.js';
 import { ICONS } from '../icons.js';
 
-export function showContinuityOverflow(view, result){
+export function showContinuityOverflow(view, result, restore){
       var scrim = document.createElement("div"); scrim.className = "scrim";
       scrim.innerHTML = '<div class="modal"><div class="modalhead">Context needs review<button class="iconbtn" data-close aria-label="close">' + ICONS.x + '</button></div>' +
         '<div class="modalbody"><p>Your request is saved and has not been submitted. Protected user context exceeds the added-context target.</p>' +
@@ -13,19 +14,17 @@ export function showContinuityOverflow(view, result){
         '<label>Added-context target (estimated tokens) <input data-target type="number" min="128" max="100000" value="12000"></label>' +
         '<p data-error role="status"></p><button class="btn primary" data-resume>Resume saved request</button></div></div>';
       document.body.appendChild(scrim);
-      function close(){ scrim.remove(); document.removeEventListener("keydown", key); }
-      function key(e){ if(e.key === "Escape") close(); }
-      document.addEventListener("keydown", key);
+      var resumed = false;
+      var close = openDialog(scrim, { label: "Context needs review", onClose: function(){ if (!resumed && restore) restore(); } });
       scrim.querySelector("[data-close]").onclick = close;
-      scrim.addEventListener("click", function(e){ if(e.target === scrim) close(); });
       var packet, checkpointJob;
       api("/api/projects/" + view.pid + "/brain/continuity?requestId=" + encodeURIComponent(result.requestId)).then(function(data){
         var latest = data.receipts && data.receipts[data.receipts.length - 1];
         if(!latest || !latest.packet) throw new Error("No prepared packet was found");
         return api("/api/projects/" + view.pid + "/brain/continuity/packets/" + encodeURIComponent(latest.packet.id));
       }).then(function(data){
-          scrim.querySelector("[data-packet]").textContent = JSON.stringify(data, null, 2);
           packet = data.packet;
+          scrim.querySelector("[data-packet]").textContent = packet.messages.length + " context messages · about " + packet.budget.estimatedAddedTokens + " added tokens. Review the originals below before creating a checkpoint.";
           scrim.querySelector("[data-target]").value = Math.min(100000, Math.ceil(packet.budget.estimatedAddedTokens * 1.2));
           packet.messages.forEach(function(message, index){
             var label = document.createElement("label"), checkbox = document.createElement("input"), text = document.createElement("span");
@@ -60,10 +59,10 @@ export function showContinuityOverflow(view, result){
         }).catch(function(e){ button.disabled = false; scrim.querySelector("[data-error]").textContent = e.message; });
       };
       scrim.querySelector("[data-resume]").onclick = function(){
-        var button = this; button.disabled = true;
+        var button = this; button.disabled = true; resumed = true;
         api("/api/projects/" + view.pid + "/brain/continuity/requests/" + encodeURIComponent(result.requestId) + "/resume", {
           method: "POST", body: JSON.stringify({ targetAddedTokens: Number(scrim.querySelector("[data-target]").value) }),
-        }).then(function(next){ close(); view.refresh(); if(next.continuityStatus === "overflow") showContinuityOverflow(view, next); })
-          .catch(function(e){ button.disabled = false; scrim.querySelector("[data-error]").textContent = e.message; });
+        }).then(function(next){ resumed = true; close(); view.refresh(); if(next.continuityStatus === "overflow") showContinuityOverflow(view, next, restore); })
+          .catch(function(e){ resumed = false; button.disabled = false; scrim.querySelector("[data-error]").textContent = e.message; if (!scrim.isConnected && restore) restore(); });
       };
     }

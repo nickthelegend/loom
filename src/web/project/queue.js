@@ -167,8 +167,16 @@ export function createQueue(view) {
           '<button type="button" data-q="rm" title="remove" aria-label="remove">' + ICONS.x + "</button>" +
           "</div></div>";
       });
+      var editor = el.querySelector('[data-qedit]');
+      var saved = editor && { id: editor.getAttribute('data-qedit'), value: editor.value, start: editor.selectionStart, end: editor.selectionEnd, focus: document.activeElement === editor };
       el.innerHTML = h;
       bindQueue(el);
+      var next = el.querySelector('[data-qedit]');
+      if (saved && next && next.getAttribute('data-qedit') === saved.id) {
+        next.value = saved.value;
+        if (saved.focus) next.focus();
+        next.setSelectionRange(saved.start, saved.end);
+      }
     }
 
 
@@ -230,6 +238,7 @@ export function createQueue(view) {
             qAct("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ text: v }) });
           };
           box.onkeydown = function(e){
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") { e.preventDefault(); view.queue.editing = null; drawQueue(); }
             else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
           };
