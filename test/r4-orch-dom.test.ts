@@ -76,10 +76,10 @@ it('web adds a task, holds/releases, broadcasts and skips with live server state
   input(m, '[data-r4text]', '<script>danger</script>'); input(m, '[data-r4agent]', 'worker@chosen'); input(m, '[data-r4after]', 'first');
   $(m, '[data-r4="add"]').click();
   await waitUntil(async () => (await client.orchestraRun(project, run.id)).run.tasks.length === 3);
-  await ready(m, '[data-r4="skip:t3"]'); expect($(m, '[data-r4panel] script')).toBeNull();
+  await ready(m, '[data-r4="skip:h1"]'); expect($(m, '[data-r4panel] script')).toBeNull();
   input(m, '[data-r4note]', 'Use accessible labels'); $(m, '[data-r4="say"]').click();
   await waitUntil(async () => !!(await client.orchestraRun(project, run.id)).run.workerNotes?.length);
-  $(m, '[data-r4="skip:t3"]').click(); await waitUntil(async () => !!(await client.orchestraRun(project, run.id)).run.tasks[2]!.skippedReason);
+  $(m, '[data-r4="skip:h1"]').click(); await waitUntil(async () => !!(await client.orchestraRun(project, run.id)).run.tasks[2]!.skippedReason);
   await ready(m, '[data-r4="release"]'); $(m, '[data-r4="release"]').click(); await ready(m, '[data-r4="hold"]'); expect(m.errors).toEqual([]);
 });
 it('web renames, reorders, reassigns and removes preview tasks before approval', async () => {

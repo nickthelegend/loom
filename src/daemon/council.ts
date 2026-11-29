@@ -35,6 +35,7 @@ export interface CouncilHost {
   handoff(to: string): Promise<unknown>;
   send(agentId: string, text: string, opts: { chat: string; plan: boolean }): Promise<unknown>;
   interrupt(chat: string): Promise<unknown>;
+  removeQueued?(chat: string, text: string): void;
   checkReviewers(ids: string[]): string[];
   startReview(input: { agents: string[]; target: ReviewTarget; focus: string; chat: string }): Promise<ReviewState>;
   reviewStatus(id: string): ReviewState | null;
@@ -65,7 +66,7 @@ interface Saved { done: Set<StageKey>; plan?: string; backId?: string; fwdId?: s
 const STEP_MS = 45 * 60_000;
 
 export class CouncilRunner {
-  private running: { id: string; chat: string; stop: boolean } | null = null;
+  private running: { id: string; chat: string; stop: boolean; prompt?: string } | null = null;
   /** For tests: how often to look at the log while waiting. */
   pollMs = 400;
 
@@ -113,6 +114,7 @@ export class CouncilRunner {
     const r = this.running;
     if (!r) return null;
     r.stop = true;
+    if (r.prompt) this.host.removeQueued?.(r.chat, r.prompt);
     await this.host.interrupt(r.chat).catch(() => {});
     return this.status(r.id);
   }
@@ -132,23 +134,28 @@ export class CouncilRunner {
 
   /** Send the planner one turn in the council's chat and wait for it to end. */
   private async turn(councilId: string, chat: string, planner: string, text: string, plan: boolean): Promise<TurnOutcome> {
-    const since = this.host.lastId();
-    await this.host.send(planner, text, { chat, plan });
-    const deadline = Date.now() + STEP_MS;
-    // the answer is the turn after OUR request: the planner may be finishing another turn first (a relay, a
-    // queued message), and that turn's end isn't this one's (#289)
-    let asked: number | null = null;
-    while (Date.now() < deadline) {
-      asked ??= this.host.list({ chat, kinds: ["message"], limit: 500 }).find((e) => e.id > since && !e.agentId && String(e.payload.text ?? "").trim() === text.trim())?.id ?? null;
-      const out = asked === null ? null : turnOutcome(this.host.list({ chat, agentId: planner, limit: 2000 }).filter((e) => e.id > asked!), planner, asked);
-      if (out) return out;
-      if (this.running?.stop) {
-        // a stopped turn ends with an interrupted status, not run_complete
-        if (this.host.list({ chat, agentId: planner, kinds: ["status"] }).some((e) => e.id > since && (e.payload.state === "interrupted" || e.payload.state === "stopped"))) throw new Stopped();
+    this.check(councilId);
+    if (this.running?.id === councilId) this.running.prompt = text;
+    try {
+      const since = this.host.lastId();
+      await this.host.send(planner, text, { chat, plan });
+      if (this.running?.stop) this.host.removeQueued?.(chat, text);
+      this.check(councilId);
+      const deadline = Date.now() + STEP_MS;
+      // the answer is the turn after OUR request: the planner may be finishing another turn first (a relay, a
+      // queued message), and that turn's end isn't this one's (#289)
+      let asked: number | null = null;
+      while (Date.now() < deadline) {
+        this.check(councilId);
+        asked ??= this.host.list({ chat, kinds: ["message"], limit: 500 }).find((e) => e.id > since && !e.agentId && String(e.payload.text ?? "").trim() === text.trim())?.id ?? null;
+        const out = asked === null ? null : turnOutcome(this.host.list({ chat, agentId: planner, limit: 2000 }).filter((e) => e.id > asked!), planner, asked);
+        if (out) return out;
+        await this.sleep();
       }
-      await this.sleep();
+      throw new Error(`${planner} didn't finish within ${STEP_MS / 60_000} minutes`);
+    } finally {
+      if (this.running?.id === councilId) this.running.prompt = undefined;
     }
-    throw new Error(`${planner} didn't finish within ${STEP_MS / 60_000} minutes`);
   }
 
   private async review(councilId: string, chat: string, reviewers: string[], target: ReviewTarget, focus: string): Promise<ReviewState> {

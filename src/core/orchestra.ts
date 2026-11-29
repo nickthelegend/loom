@@ -1,3 +1,4 @@
+import { HttpError } from "../daemon/http-error.js";
 import { captureTaskFiles } from "./orchestra-r4/results.js";
 import { control } from "./orchestra-r4/control.js";
 import { TaskChecks } from "./orchestra-r4/check.js";
@@ -208,6 +209,8 @@ export function parseWorkerReports(text: string): Omit<OrchestraReport, "at">[] 
 
 export interface OrchestraTask extends OrchestraModel, TaskControls {
   id: string;
+  /** Missing on 2.1/2.2 tasks, which were created by the orchestrator. */
+  origin?: "human" | "orchestrator";
   title: string;
   prompt: string;
   /** Fleet instance id that runs it; model/effort are pinned when the task is planned. */
@@ -1211,10 +1214,12 @@ export class OrchestraEngine {
   }
 
   async retryTask(runId: string, taskId: string, agent: string, extendedMinutes?: number): Promise<OrchestraRun> {
+    this.assertMutable(runId);
     const run = this.mustGet(runId), task = run.tasks.find(t => t.id === taskId);
     if (!task) throw new Error("no such task in this run");
     const key = `${run.id}/${task.id}`;
     await this.controlledStops.get(key);
+    this.assertMutable(runId);
     if (run.moving || run.status === "moved" || run.applied || this.orchestratorBusy.has(run.id) || [...this.retrying].some(k => k.startsWith(`${run.id}/`)) || this.admitting.has(key)) throw new Error("task cannot be retried now");
     if (!["failed", "cancelled", "needs_input", "conflict"].includes(task.status) && !(task.status === "running" && task.stalledAt)) throw new Error("only failed, cancelled, blocked or stalled tasks can be retried");
     const cfg = this.resolveAgent(agent);
@@ -1270,13 +1275,20 @@ export class OrchestraEngine {
   }
 
   // Orchestra 2.2 delegates user actions; the hooks retain admission and cleanup ownership here.
+  private aborting = new Map<string, Promise<void>>();
+  private finishing = new Set<string>();
+  private assertMutable(runId: string): void {
+    if (this.finishing.has(runId)) throw new HttpError(409, "this run is finishing; wait until it finishes");
+    if (this.aborting.has(runId)) throw new HttpError(409, "this run is stopping; wait until it stops");
+  }
   private controlLocks = new Map<string, Mutex>();
   private skipRequests = new Set<string>();
   async control(runId: string, action: string, body: Record<string, unknown> = {}): Promise<OrchestraRun> {
+    this.assertMutable(runId);
     let lock = this.controlLocks.get(runId);
     if (!lock) { lock = new Mutex(); this.controlLocks.set(runId, lock); }
     return lock.run(() => control({
-      get: id => this.mustGet(id),
+      get: id => { this.assertMutable(id); return this.mustGet(id); },
       save: (run, phase) => { this.save(run); this.emit(run, phase, { held: run.held }); },
       schedule: run => this.schedule(run),
       add: (run, task) => this.addTask(run, { type: "spawn", ...task }),
@@ -1446,6 +1458,7 @@ export class OrchestraEngine {
       const task = run.tasks.find(t => t.id === extra.taskId);
       const report = extra.report as OrchestraReport | undefined;
       (run.timeline ??= []).push({ at: Date.now(), taskId: extra.taskId, attempt: task?.attempts ?? 0, phase, status: task?.status, agent: task?.agent, model: task?.model, ...(report ? { text: report.text, reportKind: report.kind } : {}) });
+      run.timeline = run.timeline.slice(-500);
       this.save(run);
     }
     this.host.append({
@@ -1733,6 +1746,7 @@ export class OrchestraEngine {
 
   async abort(runId: string, reason = "aborted by the user"): Promise<OrchestraRun> {
     const run = this.mustGet(runId);
+    if (this.aborting.has(runId)) { await this.aborting.get(runId); return run; }
     if (isTerminal(run.status)) return run;
     run.status = "aborted";
     run.held = false;
@@ -1746,15 +1760,22 @@ export class OrchestraEngine {
       }
     }
     this.save(run);
-    await this.stopAll(run);
-    this.forgetRun(run.id);
-    this.emit(run, "aborted", { reason });
-    this.host.coordinator?.()?.onRunEnd?.(run);
+    const settle = this.stopAll(run);
+    this.aborting.set(runId, settle);
+    try {
+      await settle;
+      if (run.status === "aborted") {
+        this.forgetRun(run.id);
+        this.emit(run, "aborted", { reason });
+        this.host.coordinator?.()?.onRunEnd?.(run);
+      }
+    } finally { this.aborting.delete(runId); }
     return run;
   }
 
   /** The human answers an orchestrator's question (or adds direction mid-run). */
   async reply(runId: string, text: string): Promise<OrchestraRun> {
+    this.assertMutable(runId);
     const run = this.mustGet(runId);
     this.host.assertChatWritable?.(run.chat);
     if (run.planOnly && !run.planApprovedAt && run.tasks.length) throw new Error("approve the plan explicitly before continuing");
@@ -2283,7 +2304,7 @@ export class OrchestraEngine {
 
   private mustGet(id: string): OrchestraRun {
     const run = this.runs.get(id);
-    if (!run) throw new Error(`no orchestra run "${id}"`);
+    if (!run) throw new HttpError(404, `no orchestra run "${id}"`);
     return run;
   }
 
@@ -2411,9 +2432,28 @@ export class OrchestraEngine {
     const notes: string[] = [];
     let finished: { summary: string } | null = null;
     let question: string | null = null;
+    // Reserve the whole batch before allocating replacements, including forward dependencies.
+    const spawns = actions.filter((a): a is Extract<OrchestraAction, { type: "spawn" }> => a.type === "spawn");
+    const reserved = new Set([...run.tasks.map(t => t.id), ...spawns.map(a => a.id).filter(Boolean)]);
+    const remapped = new Map<string, string>();
+    for (const a of spawns) {
+      const original = a.id;
+      let id = (original ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16);
+      const existing = run.tasks.find(t => t.id === id);
+      if (!id || existing && !(existing.origin !== "human" && existing.attempts === 0 && existing.status === "pending")) {
+        let n = 1;
+        while (reserved.has(`t${n}`)) n++;
+        id = `t${n}`;
+      }
+      reserved.add(id);
+      if (original) remapped.set(original, id);
+      a.id = id;
+    }
+    for (const a of spawns) a.dependsOn = (a.dependsOn ?? []).map(d => remapped.get(d) ?? d);
+    const spawned = new Map<OrchestraTask, string[]>();
     for (const a of actions) {
       try {
-        if (a.type === "spawn") this.addTask(run, a);
+        if (a.type === "spawn") spawned.set(this.addTask(run, a), a.dependsOn ?? []);
         else if (a.type === "send") this.followUp(run, a.task, a.message);
         else if (a.type === "cancel") this.cancelTask(run, a.task);
         else if (a.type === "ask") question = a.question;
@@ -2422,6 +2462,7 @@ export class OrchestraEngine {
         notes.push(`${a.type}: ${(err as Error).message}`);
       }
     }
+    for (const [task, deps] of spawned) task.dependsOn = deps.filter(d => d !== task.id && run.tasks.some(t => t.id === d));
     this.save(run);
     this.emit(run, "plan", {
       round: run.round,
@@ -2522,7 +2563,7 @@ export class OrchestraEngine {
     // Re-sending a spawn for a task that hasn't started revises it: that's how
     // the orchestrator answers a hold (an overlap decision, narrower touches,
     // another agent) without inventing a new task.
-    const unstarted = run.tasks.find((t) => t.id === id && t.attempts === 0 && t.status === "pending");
+    const unstarted = run.tasks.find((t) => t.id === id && t.origin !== "human" && t.attempts === 0 && t.status === "pending");
     if (unstarted) {
       unstarted.title = a.title.slice(0, 120);
       unstarted.prompt = a.prompt;
@@ -2543,6 +2584,7 @@ export class OrchestraEngine {
     const chat = this.host.createChat(`${id} · ${a.title}`.slice(0, 60), { agentId: cfg.id });
     const task: OrchestraTask = {
       id,
+      origin: "orchestrator",
       title: a.title.slice(0, 120),
       prompt: a.prompt,
       agent: cfg.id,
@@ -3244,6 +3286,13 @@ export class OrchestraEngine {
   }
 
   private async finish(run: OrchestraRun, status: "completed" | "failed", error?: string, summary?: string): Promise<void> {
+    if (this.finishing.has(run.id)) return;
+    this.finishing.add(run.id);
+    try { await this.finishRun(run, status, error, summary); }
+    finally { this.finishing.delete(run.id); }
+  }
+
+  private async finishRun(run: OrchestraRun, status: "completed" | "failed", error?: string, summary?: string): Promise<void> {
     if (status === "completed" && run.tasks.some(t => t.secrets?.length)) {
       status = "failed";
       error = "secrets in the run's changes — not applied";

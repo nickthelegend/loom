@@ -265,7 +265,7 @@ describe("a crew works a goal", () => {
     rt = await ProjectRuntime.open({ id: `crew-${path.basename(dir)}`, name: "crewapp", dir });
     expect(rt.crews.get("ship").state.goal!.status).toBe("interrupted");
     scripts = { builder: (_i, wd) => { write(wd, "one.txt", "1\n"); return loom([{ type: "done", summary: "one" }]); } };
-    rt.crews.resume("ship");
+    await rt.crews.resume("ship");
     await waitUntil(() => rt!.crews.get("ship").state.goal?.status === "completed", { timeoutMs: 25_000 });
   });
 
@@ -325,7 +325,7 @@ describe("a crew works a goal", () => {
     // put the other agent in the tester's seat, and carry on
     const tms = rt.crews.get(crew!.id).teammates.map((t) => (t.id === "tester" ? { ...t, agent: "big" } : t));
     rt.crews.update(crew!.id, { teammates: tms });
-    rt.crews.resume(crew!.id);
+    await rt.crews.resume(crew!.id);
     await waitUntil(() => rt.crews.get(crew!.id).state.goal?.status === "completed", { timeoutMs: 20_000 });
     const testers = [...new Set(turns.filter((t) => t.teammate === "tester").map((t) => t.instance))];
     expect(testers).toEqual(["crew-ship-tester.small", "crew-ship-tester.big"]);
@@ -409,7 +409,7 @@ describe("a crew works a goal", () => {
     const goal = await rt.crews.goal(crew!.id, "pause planning");
     await waitUntil(() => !rt.crews.get(crew!.id).busy);
     expect(goal.status).toBe("paused"); expect(turns).toHaveLength(1);
-    rt.crews.resume(crew!.id); expect(goal.status).toBe("awaiting_approval");
+    await rt.crews.resume(crew!.id); expect(goal.status).toBe("awaiting_approval");
     expect(turns).toHaveLength(1);
   });
   it("starts no new turn when the crew daily budget is exhausted", async () => {
@@ -460,4 +460,98 @@ describe("a crew works a goal", () => {
     expect(turns).toEqual([]);
   });
 
+});
+
+describe("crew stop and start races", () => {
+  it("resumes only after the interrupted turn and Stop have settled", async () => {
+    const { rt, crew } = await project();
+    let n = 0;
+    scripts = { lead: () => n++ === 0 ? { silent: true } : { text: "", ask: "which colour?" } };
+    const goal = await rt.crews.goal(crew!.id, "think it over");
+    await waitUntil(() => turns.some(t => t.teammate === "lead"));
+    const before = git(goal.dir, "rev-parse", "HEAD");
+    interruptDelayMs = 400;
+    const stopping = rt.crews.stop(crew!.id);
+    const resuming = rt.crews.resume(crew!.id);
+    expect(goal.status).toBe("stopped");
+    await stopping;
+    await resuming;
+    await waitUntil(() => goal.status === "waiting_human");
+    expect(git(goal.dir, "rev-parse", "HEAD")).toBe(before);
+    expect(rt.log.list({ kinds: ["crew"] }).filter(e => e.payload.phase === "stopped")).toHaveLength(1);
+  });
+
+  it("reserves a goal before asynchronous setup starts", async () => {
+    const { rt, crew, dir } = await project();
+    scripts = { lead: () => ({ text: "", ask: "which colour?" }) };
+    const results = await Promise.allSettled([rt.crews.say(crew!.id, "a"), rt.crews.say(crew!.id, "b")]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find(r => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason.message).toMatch(/already starting a goal/);
+    expect(rt.log.list({ kinds: ["crew"] }).filter(e => e.payload.phase === "goal_started")).toHaveLength(1);
+    expect(git(dir, "worktree", "list", "--porcelain").split("\n").filter(s => s.startsWith("worktree "))).toHaveLength(2);
+  });
+});
+
+class StructuredCrewBot extends AdapterBase {
+  private release?: () => void;
+  private request = 0;
+  static answered: string[] = [];
+  async available() { return true; }
+  async start() {}
+  async stop() { this.release?.(); }
+  async interrupt() { this.release?.(); }
+  async diff() { return ""; }
+  async respondToUserInput(_chat: string, requestId: string) {
+    StructuredCrewBot.answered.push(requestId);
+    this.emit({ kind: "status", payload: { state: "question_answered", requestId } });
+    this.release?.();
+  }
+  async send(): Promise<void> {
+    this._busy = true;
+    const wait = new Promise<void>(resolve => { this.release = resolve; });
+    this.emit({ kind: "needs_input", payload: { requestId: `q${++this.request}`, question: "which colour?", questions: [{ id: "colour" }] } });
+    await wait;
+    this.emit({ kind: "message", payload: { text: loom([{ type: "done", summary: "answered" }]) } });
+    this.emit({ kind: "run_complete", payload: {} });
+    this._busy = false;
+  }
+}
+registerAgentKind("structured-crewbot", (cfg, dir) => new StructuredCrewBot(cfg.id, "structured-crewbot", dir));
+
+it("clears a structured question when Stop ends its turn, and answers the next request", async () => {
+  const { dir } = await project(false);
+  await rt!.close();
+  writeProjectConfig(dir, { name: "questions", agents: [{ id: "asker", kind: "structured-crewbot" }], brain: { extractor: "off" } });
+  rt = await ProjectRuntime.open({ id: "questions", name: "questions", dir });
+  StructuredCrewBot.answered = [];
+  const crew = rt.crews.create({ name: "Questions", teammates: [{ id: "lead", agent: "asker", role: "lead" }] });
+  const goal = await rt.crews.goal(crew.id, "pick a colour");
+  await waitUntil(() => goal.status === "waiting_human");
+  await rt.crews.stop(crew.id);
+  const internals = rt.crews as unknown as { waiting: Map<string, unknown> };
+  expect(internals.waiting.size).toBe(0);
+  await rt.crews.resume(crew.id);
+  await waitUntil(() => goal.status === "waiting_human");
+  await rt.crews.say(crew.id, "blue");
+  expect(StructuredCrewBot.answered).toHaveLength(1);
+  await waitUntil(() => goal.status !== "waiting_human");
+  expect(internals.waiting.size).toBe(0);
+});
+
+it("waits for a settling Stop before deciding whether a card can be accepted", async () => {
+  const { rt, crew } = await project();
+  scripts = { lead: () => ({ silent: true }) };
+  await rt.crews.goal(crew!.id, "wait for the planner");
+  await waitUntil(() => turns.some(t => t.teammate === "lead"));
+  interruptDelayMs = 400;
+  const stopping = rt.crews.stop(crew!.id);
+  let settled = false;
+  const accepting = rt.crews.accept(crew!.id, "missing").then(() => { settled = true; }, error => { settled = true; return error; });
+  // A microtask is enough for a premature validation rejection to arrive.
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  await stopping;
+  expect((await accepting as Error).message).toMatch(/no goal to change/);
 });

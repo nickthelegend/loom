@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "./atomic-write.js";
 /**
  * A queue worth keeping: the same five steps you run on every project.
  *
@@ -43,7 +44,7 @@ function file(): string {
 
 export function listRecipes(): Recipe[] {
   try {
-    const raw = JSON.parse(fs.readFileSync(file(), "utf8")) as Recipe[];
+    const raw = readJsonFile(file()) as Recipe[];
     return Array.isArray(raw) ? raw.filter((r) => r?.name && Array.isArray(r.steps)) : [];
   } catch {
     return [];
@@ -56,7 +57,7 @@ export function getRecipe(name: string): Recipe | null {
 
 function write(all: Recipe[]): void {
   fs.mkdirSync(loomHome(), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(all, null, 2));
+  writeFileAtomic(file(), JSON.stringify(all, null, 2));
 }
 
 /** Save (or replace) a recipe. Names are how you call it back, so they're checked. */

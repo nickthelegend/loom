@@ -135,7 +135,7 @@ export function registerCrewsRoutes(app: Express, withRuntime: WithRuntime): voi
         else if (action === "say") out = await rt.crews.say(id, String(b.text ?? ""), b.to ? String(b.to) : undefined);
         else if (action === "approve") out = { goal: rt.crews.approve(id) };
         else if (action === "stop") out = { goal: await rt.crews.stop(id) };
-        else if (action === "resume") out = { goal: rt.crews.resume(id) };
+        else if (action === "resume") out = { goal: await rt.crews.resume(id) };
         else if (action === "apply") out = await rt.crews.apply(id);
         else if (action === "deliver") out = await rt.crews.deliver(id);
         else if (action === "refresh") out = { crew: await rt.crews.refresh(id, String(b.to ?? "")) };

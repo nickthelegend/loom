@@ -23,7 +23,8 @@ export async function withLog<T>(info: { id: string; dir: string }, live: Map<st
   if (rt) return fn(rt.log, (id) => rt.chats().find((c) => c.id === id)?.title ?? id);
   let log: EventLog | null = null;
   try {
-    log = await EventLog.open(projectLoomDir(info.dir));
+    log = await EventLog.open(projectLoomDir(info.dir), { create: false });
+    if (!log) return null;
     const chats = new ConversationStore(info.dir).chats();
     return fn(log, (id) => chats.find(c => c.id === id)?.title ?? id);
   } catch {

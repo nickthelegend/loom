@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "./atomic-write.js";
 /**
  * Read-only thread links (#199): a teammate opens a link and reads a chat — prompts, replies,
  * what ran, what changed — as the replay page (core/replay.ts), without pairing or a token of
@@ -29,11 +30,11 @@ const file = () => path.join(loomHome(), "shares.json");
 const sha = (token: string) => createHash("sha256").update(token).digest("hex");
 
 function load(): Share[] {
-  try { return (JSON.parse(fs.readFileSync(file(), "utf8")) as Share[]).filter((s) => s && s.hash); } catch { return []; }
+  try { return (readJsonFile(file()) as Share[]).filter((s) => s && s.hash); } catch { return []; }
 }
 function save(shares: Share[]): void {
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(shares, null, 2) + "\n", { mode: 0o600 });
+  writeFileAtomic(file(), JSON.stringify(shares, null, 2) + "\n", 0o600);
 }
 
 /** A new link for one chat, good for `hours` (1 h to 30 days). The token is returned once. */

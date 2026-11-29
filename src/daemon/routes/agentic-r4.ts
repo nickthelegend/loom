@@ -1,3 +1,4 @@
+import { requestError } from "../http-error.js";
 import type { Express, Request } from "express";
 import { z } from "zod";
 import type { RouteContext, WithRuntime } from "./context.js";
@@ -71,7 +72,7 @@ export function registerAgenticRoutes(app: Express, ctx: RouteContext, withRunti
     if (!parsed.success) return void res.status(400).json({ error: "run, task and agent are required" });
     if (readSettings(rt.info.id).disabledTools.includes("loom_orchestra_retry")) return void res.status(403).json({ error: "loom_orchestra_retry is disabled" });
     try { res.json({ run: await rt.orchestra.retryTask(parsed.data.run, parsed.data.task, parsed.data.agent) }); }
-    catch (error) { res.status(400).json({ error: (error as Error).message }); }
+    catch (error) { res.status(requestError(error)?.status ?? 400).json({ error: (error as Error).message }); }
   }));
   app.post("/api/projects/:id/r4/consult", withRuntime(async (rt, req, res) => {
     if (readSettings(rt.info.id).disabledTools.includes("loom_consult")) return void res.status(403).json({ error: "loom_consult is disabled for this project" });

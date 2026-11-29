@@ -22,7 +22,8 @@ export function registerOpsRoutes(app: Express, ctx: Pick<RouteContext, "auth" |
     const rows: Array<{ id: string; turns: number; cost: number; errors: number; queue: number }> = [];
     for (const p of listProjects()) {
       const rt = ctx.runtimes.get(p.id);
-      const log = rt?.log ?? await EventLog.open(path.join(p.dir, ".loom"));
+      const log = rt?.log ?? await EventLog.open(path.join(p.dir, ".loom"), { create: false });
+        if (!log) continue;
       try {
         const totals = usageReport(log.list({ allBranches: true }), { prices: null }).totals;
         rows.push({ id: p.id, turns: totals.turns, cost: totals.usd, errors: totals.errors,

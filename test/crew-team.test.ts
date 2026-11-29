@@ -135,6 +135,19 @@ describe("crews across two real team members", () => {
       await runner.tick();
       await waitUntil(async () => openFromTeam<JobProgress>([key], (await client.jobs(team)).find(j => j.id === job.id)!.progress)?.status === "awaiting_approval");
       const state = runnerRt!.crews.list()[0]!, runId = runnerRt!.crews.coordination(state.id)!.id;
+      // A resume must settle before its control job is acknowledged, including refusals.
+      let refuse!: (error: Error) => void;
+      const resume = vi.spyOn(runnerRt!.crews, "resume").mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+      const resumeJob = await client.createJob(team, { repo: "acme/app", kind: "land", target: device, deviceId: device,
+        sealed: sealForTeam(key, { runId, crewAction: { jobId: job.id, action: "resume" } } satisfies JobPayload) });
+      const resuming = runner.tick();
+      try {
+        await waitUntil(() => resume.mock.calls.length === 1);
+        expect((await client.jobs(team)).find(j => j.id === resumeJob.id)!.state).not.toBe("done");
+        refuse(new Error("nothing to resume"));
+        await resuming;
+        expect((await client.jobs(team)).find(j => j.id === resumeJob.id)).toMatchObject({ state: "failed", error: "nothing to resume" });
+      } finally { resume.mockRestore(); }
       const action = await client.createJob(team, { repo: "acme/app", kind: "land", target: device, deviceId: device,
         sealed: sealForTeam(key, { runId, crewAction: { jobId: job.id, action: "approve" } } satisfies JobPayload) });
       await runner.tick();

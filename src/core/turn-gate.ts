@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "./atomic-write.js";
 /**
  * The daemon-wide turn gate (#339): how many agent turns may run at once across every
  * project, and how much memory must be free before another starts. Six turns at once —
@@ -32,7 +33,7 @@ export const limitsFile = () => path.join(loomHome(), "limits.json");
 export function readLimits(): TurnLimits {
   const base = defaultLimits();
   try {
-    const raw = JSON.parse(fs.readFileSync(limitsFile(), "utf8")) as Partial<TurnLimits>;
+    const raw = readJsonFile(limitsFile()) as Partial<TurnLimits>;
     return {
       maxTurns: Number.isFinite(raw.maxTurns) && raw.maxTurns! >= 0 ? Math.floor(raw.maxTurns!) : base.maxTurns,
       minFreePct: Number.isFinite(raw.minFreePct) && raw.minFreePct! >= 0 && raw.minFreePct! < 100 ? raw.minFreePct! : base.minFreePct,
@@ -45,7 +46,7 @@ export function readLimits(): TurnLimits {
 export function writeLimits(patch: Partial<TurnLimits>): TurnLimits {
   const next = { ...readLimits(), ...patch };
   fs.mkdirSync(path.dirname(limitsFile()), { recursive: true });
-  fs.writeFileSync(limitsFile(), JSON.stringify(next, null, 2) + "\n");
+  writeFileAtomic(limitsFile(), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 

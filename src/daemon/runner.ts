@@ -576,7 +576,7 @@ export class Runner {
         if (action.action === "approve") crews.approve(id);
         else if (action.action === "say") await crews.say(id, action.text ?? "", action.to);
         else if (action.action === "pause") crews.pause(id);
-        else if (action.action === "resume") crews.resume(id);
+        else if (action.action === "resume") await crews.resume(id);
         else if (action.action === "stop") await crews.stop(id);
         else if (action.action === "pick") await crews.pick(id, action.to ?? "");
         else throw new Error("unsupported crew control");

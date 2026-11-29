@@ -470,7 +470,15 @@ export class CrewEngine {
   // ── talking to it ──
 
   /** Give the crew a goal. It plans in the channel and (by default) waits for your OK. */
-  async goal(id: string, text: string, play?: CrewConfig["play"], request?: { id: string; to: string }): Promise<CrewGoal> {
+  private starting = new Map<string, Promise<CrewGoal>>();
+  goal(id: string, text: string, play?: CrewConfig["play"], request?: { id: string; to: string }): Promise<CrewGoal> {
+    if (this.starting.has(id)) return Promise.reject(new Error("this crew is already starting a goal"));
+    const starting = this.startGoal(id, text, play, request);
+    this.starting.set(id, starting);
+    return starting.finally(() => { if (this.starting.get(id) === starting) this.starting.delete(id); });
+  }
+
+  private async startGoal(id: string, text: string, play?: CrewConfig["play"], request?: { id: string; to: string }): Promise<CrewGoal> {
     // a Stop still settling finishes first: its interrupts and commits belong to the old goal
     await this.halting.get(id)?.catch(() => {});
     const cfg = this.config(id);
@@ -630,7 +638,9 @@ export class CrewEngine {
   }
 
   /** Carry on an interrupted (or stopped) goal from the step it was on. */
-  resume(id: string): CrewGoal {
+  async resume(id: string): Promise<CrewGoal> {
+    if (this.halting.has(id)) await this.halting.get(id);
+    if (this.stopping.has(id)) await this.stopping.get(id);
     const cfg = this.config(id);
     const st = this.state(cfg);
     const g = st.goal;
@@ -655,6 +665,8 @@ export class CrewEngine {
    * review's notes stay on the card for the record.
    */
   async accept(id: string, cardId: string): Promise<CrewGoal> {
+    if (this.halting.has(id)) await this.halting.get(id);
+    if (this.stopping.has(id)) await this.stopping.get(id);
     const cfg = this.config(id), st = this.state(cfg), g = st.goal;
     if (!g || terminal(g.status) && g.status !== "failed") throw new Error(`${cfg.name} has no goal to change`);
     const card = g.cards.find((c) => c.id === cardId || c.title === cardId);
@@ -1441,6 +1453,7 @@ export class CrewEngine {
     } finally {
       clearInterval(watchdog);
       this.activeTurns.delete(key);
+      this.waiting.delete(key);
     }
     if (terminal(g.status) || this.closed) return null;
     if (stalled) {

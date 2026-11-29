@@ -21,7 +21,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { listProjects, readDaemonConfig, writeDaemonConfig } from "../src/core/registry.js";
 import { APP_HTML } from "../src/daemon/app-page.js";
 import { DaemonClient } from "../src/daemon/client.js";
@@ -1532,14 +1532,17 @@ describe("web app · the console", () => {
     const m = mount({ hash: `#p/${projectId}` });
     await ready(m, "#consolebtn");
 
-    // Provoke one the way a person would: send to an agent that isn't in this
-    // project. The API throws, the logbook records it. A real failure, not an
-    // injected fixture.
-    await fetch(`${baseUrl}/api/projects/${projectId}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${clientToken}` },
-      body: JSON.stringify({ text: "hi", agentId: "no-such-agent" }),
-    }).catch(() => {});
+    // Fail the actual messages handler so the Console still exercises a 500.
+    const rt = await (daemon as unknown as { runtime(id: string): Promise<import("../src/daemon/runtime.js").ProjectRuntime> }).runtime(projectId);
+    const send = vi.spyOn(rt, "sendMessage").mockRejectedValueOnce(new Error("test daemon send failure"));
+    try {
+      const response = await fetch(`${baseUrl}/api/projects/${projectId}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${clientToken}` },
+        body: JSON.stringify({ text: "hi" }),
+      });
+      expect(response.status).toBe(500);
+    } finally { send.mockRestore(); }
 
     click($(m, "#consolebtn"));
     // the scope says which part of Loom spoke, and the message names the route

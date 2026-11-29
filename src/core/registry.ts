@@ -7,6 +7,7 @@
 import { validateAgentOptions } from "./model-routing-settings.js";
 
 
+import { writeFileAtomic, preserveCorrupt } from "./atomic-write.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -53,19 +54,15 @@ function readJson<T>(file: string, fallback: T): T {
   }
   try {
     return JSON.parse(raw) as T;
-  } catch (err) {
-    logbook.warn(
-      "config",
-      `${path.basename(file)} is unreadable — using defaults, so this will look like data went missing`,
-      `${file}\n${err instanceof Error ? err.message : String(err)}`,
-    );
+  } catch {
+    preserveCorrupt(file);
     return fallback;
   }
 }
 
 function writeJson(file: string, value: unknown, mode?: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", mode ? { mode } : {});
+  writeFileAtomic(file, JSON.stringify(value, null, 2) + "\n", mode);
 }
 
 export function newId(bytes = 6): string {
@@ -398,7 +395,12 @@ export function writeDaemonConfig(cfg: DaemonConfig): void {
 
 export function ensureDaemonConfig(defaults: { host: string; port: number }): DaemonConfig {
   const existing = readDaemonConfig();
-  if (existing) return existing;
+  if (existing) {
+    const cfg = { ...existing, host: existing.host ?? defaults.host, port: existing.port ?? defaults.port,
+      adminToken: existing.adminToken || crypto.randomBytes(32).toString("hex"), clients: existing.clients ?? [] };
+    if (JSON.stringify(cfg) !== JSON.stringify(existing)) writeDaemonConfig(cfg);
+    return cfg;
+  }
   const cfg: DaemonConfig = {
     host: defaults.host,
     port: defaults.port,

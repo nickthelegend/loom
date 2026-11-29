@@ -699,3 +699,81 @@ describe("a task's own time limit (field: agy cut a browser audit at 30 min)", (
     expect(acts.map((a) => (a as { timeoutMin?: number }).timeoutMin)).toEqual([60, 240, undefined]);
   });
 });
+
+describe("Orchestra planning and settling regressions", () => {
+  it("keeps a human task added during planning alongside both planner tasks", async () => {
+    await openProject();
+    script = [loom([
+      { type: "spawn", id: "t1", title: "Planner first", agent: "alpha", prompt: "first" },
+      { type: "spawn", id: "t2", title: "Planner second", agent: "beta", prompt: "second", dependsOn: ["t1"] },
+    ])];
+    const run = await rt.orchestra.start({ goal: "three tasks", orchestrator: "conductor", workers: ["alpha", "beta"], planOnly: true });
+    expect(run.status).toBe("planning");
+    await rt.orchestra.control(run.id, "add", { text: "write docs" });
+    await waitUntil(() => run.tasks.length === 3);
+    expect(run.tasks.map(t => [t.id, t.title, t.origin])).toEqual([
+      ["h1", "write docs", "human"], ["t1", "Planner first", "orchestrator"], ["t2", "Planner second", "orchestrator"],
+    ]);
+    expect(run.tasks[2]!.dependsOn).toEqual(["t1"]);
+  });
+
+  it("remaps dependencies when a spawn collides with an existing task", async () => {
+    await openProject();
+    script = [loom([{ type: "spawn", id: "t1", title: "Old", agent: "alpha", prompt: "old" }])];
+    const run = await rt.orchestra.start({ goal: "ids", orchestrator: "conductor", workers: ["alpha"], planOnly: true });
+    await waitUntil(() => run.tasks.length === 1);
+    run.tasks[0]!.status = "cancelled";
+    const engine = rt.orchestra as unknown as { applyActions(run: OrchestraRun, actions: ReturnType<typeof parseOrchestraActions>): void };
+    engine.applyActions(run, parseOrchestraActions(loom([
+      { type: "spawn", id: "t1", title: "New", agent: "alpha", prompt: "new" },
+      { type: "spawn", id: "t2", title: "Dependent", agent: "alpha", prompt: "next", dependsOn: ["t1"] },
+    ])));
+    expect(run.tasks.map(t => t.title)).toEqual(["Old", "New", "Dependent"]);
+    expect(run.tasks[2]!.dependsOn).toEqual([run.tasks[1]!.id]);
+  });
+
+  it("rejects retries during a settling abort", async () => {
+    await openProject();
+    script = [loom([{ type: "spawn", id: "t1", title: "slow", agent: "alpha", prompt: "sleep:3000" }])];
+    const run = await rt.orchestra.start({ goal: "abort", orchestrator: "conductor", workers: ["alpha"] });
+    await waitUntil(() => run.tasks[0]?.status === "running");
+    let release!: () => void;
+    stall = { entered: false, release: () => release(), gate: new Promise<void>(r => { release = r; }) };
+    try {
+      const aborting = rt.orchestra.abort(run.id);
+      await expect(rt.orchestra.retryTask(run.id, "t1", "alpha")).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/stopping/) });
+      release();
+      await aborting;
+      expect(run.status).toBe("aborted");
+    } finally { release(); stall = null; }
+  });
+
+  it("rejects replies and controls while finish is writing the final plan", async () => {
+    await openProject();
+    script = [loom([{ type: "done", summary: "finished" }])];
+    let release!: () => void;
+    stall = { entered: false, release: () => release(), gate: new Promise<void>(r => { release = r; }) };
+    try {
+      const run = await rt.orchestra.start({ goal: "finish", orchestrator: "conductor", workers: ["alpha"], plan: true });
+      await waitUntil(() => stall!.entered);
+      await expect(rt.orchestra.reply(run.id, "one more thing")).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/this run is finishing/) });
+      await expect(rt.orchestra.control(run.id, "add", { text: "one more thing" })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/this run is finishing/) });
+      await expect(rt.orchestra.retryTask(run.id, "t1", "alpha")).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/this run is finishing/) });
+      expect(rt.log.list({ kinds: ["message"] }).some(e => e.payload.text === "one more thing")).toBe(false);
+      release();
+      await waitUntil(() => run.status === "completed");
+    } finally { release(); stall = null; }
+  });
+
+  it("retains only the newest 500 timeline entries", async () => {
+    await openProject();
+    script = [loom([{ type: "ask", question: "wait" }])];
+    const run = await rt.orchestra.start({ goal: "reports", orchestrator: "conductor", workers: ["alpha"] });
+    await settle(run.id);
+    const engine = rt.orchestra as unknown as { emit(run: OrchestraRun, phase: string, extra: Record<string, unknown>): void };
+    for (let i = 0; i < 1000; i++) engine.emit(run, "task_report", { taskId: "t1", report: { kind: "progress", text: String(i) } });
+    expect(run.timeline).toHaveLength(500);
+    expect(run.timeline![0]!.text).toBe("500");
+    expect(run.timeline![499]!.text).toBe("999");
+  });
+});

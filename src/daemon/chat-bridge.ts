@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "../core/atomic-write.js";
 /**
  * Slack and Discord: the same agents, in the channel your team already talks in. Mention the bot
  * and the message goes to a Loom thread (one per Slack thread / Discord channel or thread); the
@@ -50,17 +51,17 @@ const configFile = () => path.join(loomHome(), "bridges.json");
 const stateFile = () => path.join(loomHome(), "bridges-state.json");
 
 export function readBridges(): BridgesFile {
-  try { return JSON.parse(fs.readFileSync(configFile(), "utf8")) as BridgesFile; } catch { return {}; }
+  try { return readJsonFile(configFile()) as BridgesFile; } catch { return {}; }
 }
 export function writeBridges(b: BridgesFile): void {
   fs.mkdirSync(loomHome(), { recursive: true });
-  fs.writeFileSync(configFile(), JSON.stringify(b, null, 2) + "\n", { mode: 0o600 });
+  writeFileAtomic(configFile(), JSON.stringify(b, null, 2) + "\n", 0o600);
 }
 function readThreads(): ThreadRef[] {
-  try { const t = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as { threads?: ThreadRef[] }; return t.threads ?? []; } catch { return []; }
+  try { const t = readJsonFile(stateFile()) as { threads?: ThreadRef[] }; return t.threads ?? []; } catch { return []; }
 }
 function writeThreads(threads: ThreadRef[]): void {
-  fs.writeFileSync(stateFile(), JSON.stringify({ threads: threads.slice(-500) }, null, 2) + "\n", { mode: 0o600 });
+  writeFileAtomic(stateFile(), JSON.stringify({ threads: threads.slice(-500) }, null, 2) + "\n", 0o600);
 }
 
 /** A token as a client sees it: enough to recognise, never enough to use. */

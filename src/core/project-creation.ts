@@ -35,7 +35,7 @@ export function projectSlug(name: string): string {
 /** mkdir reserves the name atomically, including against another request. */
 export function reserveProjectDirectory(name: string): string {
   const slug = projectSlug(name);
-  const root = path.resolve(readDaemonConfig()?.projectsRoot ?? path.join(os.homedir(), "Loom Projects"));
+  const root = path.resolve(readDaemonConfig()?.projectsRoot ?? (process.env.LOOM_HOME ? path.join(process.env.LOOM_HOME, "projects") : path.join(os.homedir(), "Loom Projects")));
   fs.mkdirSync(root, { recursive: true });
   const dir = path.join(root, slug);
   try { fs.mkdirSync(dir); }

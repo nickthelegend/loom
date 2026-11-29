@@ -1,3 +1,5 @@
+import { HttpError } from "../daemon/http-error.js";
+import type { LoomEvent } from "../types.js";
 import fs from "node:fs";
 import path from "node:path";
 import { loomHome, listProjects, readProjectConfig } from "./registry.js";
@@ -40,16 +42,52 @@ export function recordModelUsage(model: string, usage?: { prompt_tokens?: number
   fs.renameSync(file + ".tmp", file);
 }
 
-export async function modelUsage(model: string, now = Date.now()) {
+type LiveRuntimes = ReadonlyMap<string, { log: EventLog }>;
+let usageRuntimes: LiveRuntimes = new Map();
+/** Bind the daemon's map, including runtimes opened after route registration. */
+export function useModelUsageRuntimes(live: LiveRuntimes): void { usageRuntimes = live; }
+const liveUsage = new WeakMap<EventLog, { day: number; events?: LoomEvent[] }>();
+const diskUsage = new Map<string, { day: number; signature: string; events: LoomEvent[] }>();
+async function projectUsage(project: { id: string; dir: string }, since: number, live: LiveRuntimes): Promise<LoomEvent[]> {
+  const active = live.get(project.id)?.log;
+  if (active) {
+    let cache = liveUsage.get(active);
+    if (!cache) {
+      cache = { day: since };
+      liveUsage.set(active, cache);
+      const entry = cache;
+      active.onEvent(e => {
+        if (e.kind === "run_complete" || e.kind === "error" || e.kind === "status" && e.payload.state === "interrupted") entry.events = undefined;
+      });
+    }
+    if (cache.day !== since) { cache.day = since; cache.events = undefined; }
+    return cache.events ??= active.list({ sinceTs: since, allBranches: true, kinds: ["run_complete", "error", "status"] });
+  }
+  const dir = path.join(project.dir, ".loom");
+  if (!fs.existsSync(dir)) { diskUsage.delete(dir); return []; }
+  const signature = ["log.db", "log.db-wal", "log.jsonl"].map(name => {
+    try { const stat = fs.statSync(path.join(dir, name)); return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`; } catch { return ""; }
+  }).join("|");
+  const cached = diskUsage.get(dir);
+  if (cached?.day === since && cached.signature === signature) return cached.events;
+  const log = await EventLog.open(dir, { create: false });
+  if (!log) return [];
+  try {
+    const events = log.list({ sinceTs: since, allBranches: true, kinds: ["run_complete", "error", "status"] });
+    diskUsage.set(dir, { day: since, signature, events });
+    return events;
+  } finally { log.close(); }
+}
+
+export async function modelUsage(model: string, now = Date.now(), live: LiveRuntimes = usageRuntimes) {
   model = resolveModel(model);
   const since = Math.floor(now / 86_400_000) * 86_400_000;
   const auxiliary = auxiliaryUsage();
   const extra = auxiliary.day === Math.floor(now / 86_400_000) && Object.hasOwn(auxiliary.models, model) ? auxiliary.models[model] : undefined;
   let tokens = extra?.tokens ?? 0, usd = extra?.usd ?? 0;
   for (const project of listProjects()) {
-    const log = await EventLog.open(path.join(project.dir, ".loom"));
-    try {
-      for (const e of log.list({ sinceTs: since, allBranches: true })) {
+    {
+      for (const e of await projectUsage(project, since, live)) {
         if (e.ts > now || !(e.kind === "run_complete" || e.kind === "error" || (e.kind === "status" && e.payload.state === "interrupted"))) continue;
         const p = e.payload;
         if (typeof p.model !== "string") continue;
@@ -60,7 +98,7 @@ export async function modelUsage(model: string, now = Date.now()) {
         tokens += tokensIn + tokensOut;
         usd += typeof p.costUsd === "number" ? num(p.costUsd) : estimateUsd({ model, tokensIn, tokensOut, cachedIn: num(p.cachedInputTokens) }, priceBook()) ?? 0;
       }
-    } finally { log.close(); }
+    }
   }
   const caps = readModelRouting().caps;
   const cap = Object.hasOwn(caps, model) ? caps[model] : undefined;
@@ -71,7 +109,7 @@ export async function modelUsage(model: string, now = Date.now()) {
 export function enforceModelCap(model?: string | null): Promise<void> | undefined {
   if (!model || !readModelRouting().caps[resolveModel(model)]) return;
   return modelUsage(model).then(usage => {
-    if (usage.stopped) throw new Error(`daily model cap reached for ${usage.model}; resets at ${new Date(usage.resetsAt).toISOString()}`);
+    if (usage.stopped) throw new HttpError(409, `daily model cap reached for ${usage.model}; resets at ${new Date(usage.resetsAt).toISOString()}`);
   });
 }
 

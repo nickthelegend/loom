@@ -1,3 +1,4 @@
+import { HttpError } from "../http-error.js";
 import { deliverOnce, DeliveryConflict } from "../../core/message-receipts.js";
 import { logbook } from "../../core/logbook.js";
 import { quoteMessage } from "../../core/chat-composer.js";
@@ -102,7 +103,11 @@ export function registerMessagesRoutes(app: Express, withRuntime: WithRuntime, t
         model?: string;
         effort?: string;
       };
-      if (!text?.trim()) return void res.status(400).json({ error: "missing text" });
+      if (typeof text !== "string" || !text.trim()) return void res.status(400).json({ error: "Enter a message." });
+      if ((agentId !== undefined && typeof agentId !== "string") || (chat !== undefined && typeof chat !== "string"))
+        return void res.status(400).json({ error: "Choose an agent and chat using their names." });
+      if (agentId && !rt.config.agents.some(a => a.id === agentId)) throw new HttpError(400, `unknown agent "${agentId}"`);
+      if (chat && !rt.chats().some(c => c.id === chat)) throw new HttpError(400, `unknown chat "${chat}"`);
       let prompt = text;
       if (body.replyTo !== undefined) {
         const who = req as typeof req & { projectScope?: string[] | null };

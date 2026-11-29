@@ -8,6 +8,7 @@ import { registerAgenticRoutes } from "./routes/agentic-r4.js";
 import { registerWorkspaceR4Routes } from "./routes/workspace-r4.js";
 import { registerAgentsR4 } from "./routes/agents-r4.js";
 import { registerPhoneRoutes } from "./routes/phone-r4.js";
+import { HttpError, requestError } from "./http-error.js";
 import { registerModelRoutingRoutes } from "./routes/model-routing.js";
 import { mondayScoreboard } from "../core/scoreboard-digest.js";
 import { registerCliSettingsRoutes } from "./routes/cli-settings.js";
@@ -637,7 +638,7 @@ export class LoomDaemon {
     registerInsightsR4(app, withRuntime, ctx, () => this.server);
     registerAgenticRoutes(app, ctx, withRuntime, TOOL_WRITES);
     registerWorkspaceR4Routes(app, ctx, withRuntime);
-    registerModelRoutingRoutes(app, withRuntime);
+    registerModelRoutingRoutes(app, withRuntime, this.runtimes);
     registerHelpRoutes(app, ctx, withRuntime);
     registerCostRoutes(app, withRuntime);
     void mondayScoreboard().catch(() => {});
@@ -737,9 +738,10 @@ export class LoomDaemon {
       if (e.type === "entity.too.large") return void res.status(413).json({ error: "that request is too large (the limit is 2 MB)" });
       if (_req.path === "/mcp" && e.type === "entity.parse.failed") return void res.status(400).json(rpcError(null, -32700, "Parse error"));
       if (e.type === "entity.parse.failed") return void res.status(400).json({ error: "that request body isn't valid JSON" });
+      const expected = requestError(err);
+      if (expected) return void res.status(expected.status).json({ error: expected.message });
       logbook.error("daemon", `request failed: ${e.message ?? String(err)}`, err);
-      const status = typeof e.status === "number" && e.status >= 400 && e.status < 600 ? e.status : 500;
-      res.status(status).json({ error: status >= 500 ? "something went wrong in the daemon — the Console has the details" : e.message || "bad request" });
+      res.status(500).json({ error: e.message ?? String(err) });
     });
   }
 
@@ -749,7 +751,7 @@ export class LoomDaemon {
 
   private async runtime(idOrName: string): Promise<ProjectRuntime> {
     const info: ProjectInfo | undefined = findProject(idOrName);
-    if (!info) throw new Error(`unknown project "${idOrName}" — run loom init first`);
+    if (!info) throw new HttpError(404, `unknown project "${idOrName}"`);
     const existing = this.runtimes.get(info.id);
     if (existing) return existing;
     // Two cold requests at once must share one open: each runtime owns agents,

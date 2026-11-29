@@ -1,3 +1,4 @@
+import { requestError } from "../http-error.js";
 import { listOrchestraRecipes, saveOrchestraRecipe, runRecipeOptions, orchestraGraph, projectWebhookSecret } from "../../core/orchestra-options.js";
 import { createShare } from "../../core/shares.js";
 import { shareHours } from "../../core/team-sharing.js";
@@ -44,7 +45,7 @@ export function registerOrchestraRoutes(app: Express, withRuntime: WithRuntime):
   // Missing selections mean provider defaults; older saved runs may lack
   // workerDetails. The started event includes it; task events include selections.
   const orchestraError = (res: express.Response, err: unknown) =>
-    void res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    void res.status(requestError(err)?.status ?? 400).json({ error: err instanceof Error ? err.message : String(err) });
 
   app.get("/api/orchestra-recipes", (req, res) => {
     if (owner(req, res)) res.json({ recipes: listOrchestraRecipes() });

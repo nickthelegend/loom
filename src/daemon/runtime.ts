@@ -554,6 +554,9 @@ export class ProjectRuntime {
       handoff: (to) => this.handoff(to, { source: "route" }),
       send: (agentId, text, opts) => this.sendMessage(text, agentId, { chat: opts.chat, plan: opts.plan, source: "route" }),
       interrupt: (chat) => this.interrupt({ chat, source: "route" }),
+      removeQueued: (chat, text) => {
+        for (const item of this.queue.snapshot().items) if (item.chat === chat && item.source === "route" && item.text === text) this.queue.remove(item.id);
+      },
       checkReviewers: (ids) => this.reviews.check(ids),
       startReview: (input) => this.reviews.start(input),
       reviewStatus: (id) => this.reviews.status(id),
@@ -671,7 +674,22 @@ export class ProjectRuntime {
     }
     const log = await EventLog.open(projectLoomDir(info.dir));
     let rt: ProjectRuntime;
-    try { rt = new ProjectRuntime(info, config, log); }
+    try {
+      // A crash has no adapter callback. Recover recent dangling turns once;
+      // bound the cold-open read even for projects with years of history.
+      const dangling = new Map<string, LoomEvent>();
+      for (const event of log.list({ kinds: ["status", "run_complete", "error"], allBranches: true, limit: 2000 })) {
+        const chat = event.chat ?? MAIN_CHAT;
+        if (event.kind === "status" && event.payload.state === "turn_started") dangling.set(chat, event);
+        else if (event.kind === "run_complete" || event.kind === "error" || event.payload.state === "interrupted") {
+          const started = dangling.get(chat);
+          if (started && (!event.payload.requestId || !started.payload.requestId || event.payload.requestId === started.payload.requestId)) dangling.delete(chat);
+        }
+      }
+      for (const [chat, event] of dangling) log.append({ kind: "status", chat, agentId: event.agentId, branch: event.branch,
+        payload: { state: "interrupted", reason: "daemon_restarted", requestId: event.payload.requestId } });
+      rt = new ProjectRuntime(info, config, log);
+    }
     catch (error) { log.close(); throw error; }
     rt.rehydrateCosts();
     rt.rehydrateSignIns();

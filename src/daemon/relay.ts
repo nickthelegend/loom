@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "../core/atomic-write.js";
 /**
  * Loom Cloud — the daemon end of the relay.
  *
@@ -51,7 +52,7 @@ function cloudFile(): string {
 
 export function readCloudSettings(): CloudSettings {
   try {
-    return JSON.parse(fs.readFileSync(cloudFile(), "utf8")) as CloudSettings;
+    return readJsonFile(cloudFile()) as CloudSettings;
   } catch {
     return { enabled: false };
   }
@@ -59,7 +60,7 @@ export function readCloudSettings(): CloudSettings {
 
 export function writeCloudSettings(s: CloudSettings): void {
   fs.mkdirSync(loomHome(), { recursive: true });
-  fs.writeFileSync(cloudFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+  writeFileAtomic(cloudFile(), JSON.stringify(s, null, 2), 0o600);
 }
 
 /** The Supabase project in effect: env first, then saved settings. */

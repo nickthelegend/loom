@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "./atomic-write.js";
 /**
  * Where a model agent's turns actually go, and where its key lives.
  *
@@ -126,7 +127,7 @@ export function providersFile(): string {
 
 function readStore(): Store {
   try {
-    return JSON.parse(fs.readFileSync(providersFile(), "utf8")) as Store;
+    return readJsonFile(providersFile()) as Store;
   } catch {
     return {};
   }
@@ -137,7 +138,7 @@ function writeStore(store: Store): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // 0600 before anything is in it: the window between create and chmod is
   // exactly when a key would be world-readable.
-  fs.writeFileSync(file, JSON.stringify(store, null, 2), { mode: 0o600 });
+  writeFileAtomic(file, JSON.stringify(store, null, 2), 0o600);
   fs.chmodSync(file, 0o600);
 }
 
@@ -372,7 +373,7 @@ function cacheFile(): string {
 
 function readCache(): Record<string, CachedModels> {
   try {
-    return JSON.parse(fs.readFileSync(cacheFile(), "utf8")) as Record<string, CachedModels>;
+    return readJsonFile(cacheFile()) as Record<string, CachedModels>;
   } catch {
     return {};
   }
@@ -425,7 +426,7 @@ export async function fetchModels(
     try {
       const next = { ...readCache(), [p.id]: { at: Date.now(), models } };
       fs.mkdirSync(path.dirname(cacheFile()), { recursive: true });
-      fs.writeFileSync(cacheFile(), JSON.stringify(next));
+      writeFileAtomic(cacheFile(), JSON.stringify(next));
     } catch {
       /* a cache that can't be written is still a list that can be returned */
     }

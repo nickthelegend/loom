@@ -82,7 +82,10 @@ export async function control(host: ControlHost, id: string, action: string, bod
     const agent = body.agent === undefined ? run.workers[0]! : text(body.agent, "agent");
     const assignment = host.assignment(run, agent);
     host.include(run, [assignment.agent]);
-    host.add(run, { id: "", title: prompt.slice(0, 120), prompt, ...assignment, dependsOn: after });
+    let humanId = 1;
+    while (run.tasks.some(t => t.id === `h${humanId}`)) humanId++;
+    const task = host.add(run, { id: `h${humanId}`, title: prompt.slice(0, 120), prompt, ...assignment, dependsOn: after });
+    task.origin = "human";
     if (!host.busy(run) && !(run.planOnly && !run.planApprovedAt)) { run.status = "running"; run.question = undefined; }
     host.save(run, "task_added"); host.schedule(run); return run;
   }

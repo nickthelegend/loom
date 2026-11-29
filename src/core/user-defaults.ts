@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "./atomic-write.js";
 /**
  * Your defaults for every project (~/.loom/defaults.json): which agents a project should have and
  * what access they get, applied by `loom init`. Field: a chain across 13 repos meant running
@@ -26,7 +27,7 @@ const file = () => path.join(loomHome(), "defaults.json");
 
 export function readUserDefaults(): UserDefaults {
   try {
-    const raw = JSON.parse(fs.readFileSync(file(), "utf8")) as Record<string, unknown>;
+    const raw = readJsonFile(file()) as Record<string, unknown>;
     const d: UserDefaults = {};
     if (Array.isArray(raw.agents)) d.agents = raw.agents.map(String).filter(Boolean);
     if (isPermissionMode(raw.mode)) d.mode = raw.mode;
@@ -43,7 +44,7 @@ export function readUserDefaults(): UserDefaults {
 
 export function writeUserDefaults(d: UserDefaults): void {
   fs.mkdirSync(loomHome(), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(d, null, 2) + "\n");
+  writeFileAtomic(file(), JSON.stringify(d, null, 2) + "\n");
 }
 
 export interface DefaultsPlan {

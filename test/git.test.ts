@@ -367,7 +367,7 @@ describe("config · unreadable is loud, missing is quiet", () => {
     const said = logbook.list({ level: "warn" });
     expect(said.length, "a corrupt config must not be silent").toBeGreaterThan(0);
     expect(said.at(-1)?.message).toContain("config.json");
-    expect(said.at(-1)?.message).toContain("look like data went missing");
+    expect(said.at(-1)?.message).toContain("restore that copy to recover your settings");
   });
 
   it("stays quiet when the file simply isn't there — that's a fact, not a fault", async () => {

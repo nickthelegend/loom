@@ -31,8 +31,12 @@ export class EventLog implements EventJournal {
   }
 
   /** Open (or create) the log inside a project's .loom directory. */
-  static async open(loomDir: string): Promise<EventLog> {
-    fs.mkdirSync(loomDir, { recursive: true });
+  static open(loomDir: string, options: { create: false }): Promise<EventLog | null>;
+  static open(loomDir: string, options?: { create?: true }): Promise<EventLog>;
+  static async open(loomDir: string, options: { create?: boolean } = {}): Promise<EventLog | null> {
+    if (options.create === false) {
+      if (!fs.existsSync(loomDir)) return null;
+    } else fs.mkdirSync(loomDir, { recursive: true });
     if (process.env.LOOM_STORE !== "jsonl") {
       let sqlite: SqliteModule;
       try {

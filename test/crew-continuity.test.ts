@@ -87,7 +87,7 @@ describe("persistent native crew teammates", () => {
     expect(rt!.anyBusy()).toBe(true);
     await rt!.close(); rt = await ProjectRuntime.open(info);
     expect(rt.crews.get(crewId).state.goal!.status).toBe("interrupted");
-    rt.crews.resume(crewId);
+    await rt.crews.resume(crewId);
     await completed(crewId);
     expect(rt.crews.get(crewId).state.sessions!.builder).toEqual(session);
   }, 120_000);
@@ -103,7 +103,7 @@ describe("persistent native crew teammates", () => {
     await brain.submit(prepared);
     brain.store.transition(prepared.receipt.id, "outcome_unknown", "unknown", "lost native acknowledgement");
     st.goal!.status = "interrupted";
-    expect(() => rt!.crews.resume(crewId)).toThrow(/uncertain native turn/);
+    await expect(rt!.crews.resume(crewId)).rejects.toThrow(/uncertain native turn/);
     await expect(rt!.crews.refresh(crewId, "builder")).rejects.toThrow(/reconcile/);
     expect(brain.store.activeReceipts()).toHaveLength(1);
   }, 120_000);

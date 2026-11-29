@@ -314,6 +314,7 @@ export class RouteEngine {
       payload: { routeId: route.id, name: "auto", mode: "dynamic", router, task },
     });
     const decision = await this.decide(route);
+    if (!this.stillRunning(route)) return this.read()!;
     if (decision.next === "done") {
       this.finish(route, "failed", `router declined to start: ${decision.reason}`);
       return this.read()!;
@@ -516,7 +517,13 @@ export class RouteEngine {
     });
   }
 
+  private stillRunning(r: RouteState): boolean {
+    const current = this.read();
+    return current?.id === r.id && current.status === "running";
+  }
+
   private async advance(r: RouteState): Promise<void> {
+    if (!this.stillRunning(r)) return;
     this.clearTimer();
 
     if (r.mode === "dynamic") {
@@ -525,6 +532,7 @@ export class RouteEngine {
         return;
       }
       const decision = await this.decide(r);
+      if (!this.stillRunning(r)) return;
       if (decision.next === "done") {
         this.complete(r, decision.reason);
         return;
@@ -541,6 +549,7 @@ export class RouteEngine {
     // with the numbers — when it wasn't.
     while (r.current < r.steps.length) {
       const skip = await this.skipReason(r, finished);
+      if (!this.stillRunning(r)) return;
       if (!skip) break;
       this.host.log.append({
         kind: "route_step",
@@ -587,6 +596,7 @@ export class RouteEngine {
   }
 
   private async beginStep(r: RouteState): Promise<void> {
+    if (!this.stillRunning(r)) return;
     const agent = r.steps[r.current]!;
     this.sawNeedsInput = false;
     this.lastQuestion = undefined;
@@ -604,6 +614,7 @@ export class RouteEngine {
     this.armTimer(r.id, r.current);
     try {
       const outcome = await this.host.handoff(agent, r.chat);
+      if (!this.stillRunning(r)) return;
       // A conflicted merge leaves conflict markers in the tree this step was
       // about to work in. Prompting on top of that produces work nobody can
       // review, so the route stops here and names the files. The merge is
@@ -622,7 +633,7 @@ export class RouteEngine {
       await this.host.send(this.instruction(r), agent, r.chat);
     } catch (err) {
       const fresh = this.read();
-      if (fresh && fresh.id === r.id) {
+      if (fresh && fresh.id === r.id && fresh.status === "running") {
         this.finish(
           fresh,
           "failed",

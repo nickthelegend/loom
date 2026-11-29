@@ -161,7 +161,8 @@ export async function readScoreboard(projects: ProjectInfo[], window: Scoreboard
   const sinceTs = window === "all" ? undefined : now - (window === "7d" ? 7 : 30) * 86_400_000;
   const sources: ScoreboardSource[] = [];
   for (const info of projects) {
-    const log = await EventLog.open(path.join(info.dir, ".loom"));
+    const log = await EventLog.open(path.join(info.dir, ".loom"), { create: false });
+    if (!log) continue;
     try {
       const dir = path.join(info.dir, ".loom", "orchestra");
       const runs: OrchestraRun[] = [];

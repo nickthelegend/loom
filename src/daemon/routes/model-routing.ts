@@ -2,10 +2,11 @@ import { canUseSaver } from "../../core/cost-r4/turns.js";
 import { budgetSnapshot } from "../../core/cost-r4/budgets.js";
 import { costSettings } from "../../core/cost-r4/settings.js";
 import type { Express, Request } from "express";
-import { configuredModels, modelHealth, modelUsage, promptEstimate, savedModelHealth, readModelRouting, writeModelRouting } from "../../core/model-routing.js";
+import { useModelUsageRuntimes, configuredModels, modelHealth, modelUsage, promptEstimate, savedModelHealth, readModelRouting, writeModelRouting } from "../../core/model-routing.js";
 import type { WithRuntime } from "./context.js";
 
-export function registerModelRoutingRoutes(app: Express, withRuntime: WithRuntime): void {
+export function registerModelRoutingRoutes(app: Express, withRuntime: WithRuntime, live?: Parameters<typeof useModelUsageRuntimes>[0]): void {
+  if (live) useModelUsageRuntimes(live);
   app.use("/api/model-routing", (req, res, next) => {
     // The owner: the admin or one of their own unscoped devices (the phone's Model settings sheet).
     const auth = req as Request & { isAdmin?: boolean; projectScope?: string[] | null; guest?: unknown };

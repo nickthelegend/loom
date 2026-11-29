@@ -66,7 +66,7 @@ describe("r3 model routing API", () => {
     expect(estimate.usd).toBeGreaterThan(0);
     await json("/api/model-routing", "PUT", { ...settings, caps: { fast: { usd: 0.001 } } });
     const rt = await daemon.runtime(pid), count = rt.log.list({ kinds: ["message"] }).length;
-    await expect(client.send(pid, "must not enter history", "echo")).rejects.toThrow(/daily model cap/);
+    await expect(client.send(pid, "must not enter history", "echo")).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/daily model cap/) });
     expect(rt.log.list({ kinds: ["message"] })).toHaveLength(count);
     await json("/api/model-routing", "PUT", settings);
   });

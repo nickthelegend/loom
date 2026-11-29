@@ -1,3 +1,4 @@
+import { writeFileAtomic, readJsonFile } from "../core/atomic-write.js";
 /**
  * Night Shift: the runner. Tasks go into the queue, one chat each, and run in
  * order; the shift watches the clock and its budget, and once the last task
@@ -151,7 +152,16 @@ export class NightShift {
 
   private outcomes(s: ShiftConfig): TaskOutcome[] {
     const waiting = new Set(this.host.queued().map((q) => q.id));
-    return s.tasks.map((t) => outcomeOf(t, this.host.list({ chat: t.chat, limit: 2000 }), { queued: Boolean(t.queueId && waiting.has(t.queueId)) }));
+    return s.tasks.map((t) => {
+      const events = this.host.list({ chat: t.chat, limit: 2000 });
+      const outcome = outcomeOf(t, events, { queued: Boolean(t.queueId && waiting.has(t.queueId)) });
+      // Preserve the existing restart report wording now that runtime recovery
+      // records an explicit interruption instead of leaving a dangling turn.
+      const interruption = [...events].reverse().find(e => e.kind === "status" && e.payload.state === "interrupted");
+      if (outcome.stopped === "its turn was stopped" && interruption?.payload.reason === "daemon_restarted")
+        outcome.stopped = "it stopped before finishing (was Loom restarted?)";
+      return outcome;
+    });
   }
 
   private finish(s: ShiftConfig): void {
@@ -169,13 +179,13 @@ export class NightShift {
   private file(): string { return path.join(projectLoomDir(this.host.dir), "shift.json"); }
 
   private read(): Saved {
-    try { return JSON.parse(fs.readFileSync(this.file(), "utf8")) as Saved; } catch { return {}; }
+    try { return readJsonFile(this.file()) as Saved; } catch { return {}; }
   }
 
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.file()), { recursive: true });
-      fs.writeFileSync(this.file(), JSON.stringify({ current: this.shift, last: this.last }, null, 2));
+      writeFileAtomic(this.file(), JSON.stringify({ current: this.shift, last: this.last }, null, 2));
     } catch (err) { this.host.warn("couldn't save the night shift", err); }
   }
 }

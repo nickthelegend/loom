@@ -154,10 +154,10 @@ it('refuses share-live guests on every new route, while scoped tokens stay insid
 });
 it('CLI adds, holds, skips, releases, broadcasts, approves edited JSON, reruns, diffs and writes Markdown', async () => {
   const run = await preview('sleep:800');
-  for (const args of [['orchestra:add', run.id, 'Extra', '--after', 'second'], ['orchestra:hold', run.id], ['orchestra:say', run.id, 'Ship it'], ['orchestra:skip', run.id, 't3'], ['orchestra:release', run.id]]) {
+  for (const args of [['orchestra:add', run.id, 'Extra', '--after', 'second'], ['orchestra:hold', run.id], ['orchestra:say', run.id, 'Ship it'], ['orchestra:skip', run.id, 'h1'], ['orchestra:release', run.id]]) {
     const result = await cli(args); expect(result.code, result.out).toBe(0);
   }
-  const file = path.join(tmpDir('r4-plan'), 'plan.json'); fs.writeFileSync(file, JSON.stringify(savedPlan(await get(run)).filter(t => t.id !== 't3')));
+  const file = path.join(tmpDir('r4-plan'), 'plan.json'); fs.writeFileSync(file, JSON.stringify(savedPlan(await get(run)).filter(t => t.id !== 'h1')));
   const approved = await cli(['orchestra:approve', run.id, '--plan', file]); expect(approved.code, approved.out).toBe(0); expect(approved.out).toContain('plan approved');
   await waitUntil(async () => (await get(run)).tasks.every(t => t.status === 'done')); await post(run, 'abort');
   for (const args of [['orchestra:diff', run.id, run.id], ['orchestra:report', run.id, '--md', file + '.md'], ['orchestra:rerun', run.id, '-w', 'worker']]) { const r = await cli(args); expect(r.code, r.out).toBe(0); }

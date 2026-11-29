@@ -1,3 +1,4 @@
+import { requestError } from "../http-error.js";
 import { ChatMoveError } from "../../core/chat-move.js";
 import { type Request, type Response } from "express";
 import { NotHolderError } from "../../core/baton.js";
@@ -16,12 +17,6 @@ export function createRuntimeHandler(ctx: Pick<RouteContext, "runtime">): WithRu
           const rt = await ctx.runtime(String(req.params.id));
           await handler(rt, req, res);
         } catch (err) {
-          // Old runtimes throw plain errors for missing targets. These cannot succeed on retry.
-          if (err instanceof Error && /^unknown (project|agent) "/.test(err.message)) {
-            res.status(err.message.startsWith("unknown project") ? 404 : 400)
-              .json({ error: err.message.replace(/ — run loom init first$/, "") });
-            return;
-          }
           if (err instanceof ChatMoveError) { res.status(err.status).json({ error: err.message }); return; }
           if (err instanceof NotHolderError) {
             res.status(409).json({
@@ -61,6 +56,8 @@ export function createRuntimeHandler(ctx: Pick<RouteContext, "runtime">): WithRu
             });
             return;
           }
+          const expected = requestError(err);
+          if (expected) { res.status(expected.status).json({ error: expected.message }); return; }
           // A 500 used to be a sentence for one caller and nothing else: no
           // stack, no record, gone the moment the fetch resolved. Now the
           // Console gets it with the stack and the route that produced it.
@@ -70,7 +67,7 @@ export function createRuntimeHandler(ctx: Pick<RouteContext, "runtime">): WithRu
             err,
             String(req.params.id ?? ""),
           );
-          res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+          res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }
       })();
     };

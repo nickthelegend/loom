@@ -225,3 +225,39 @@ describe("a council in a project", () => {
     await waitUntil(() => !rt!.councils.active, { timeoutMs: 60_000 });
   }, 120_000);
 });
+
+it("removes a council's queued planner turn when stopped", async () => {
+  const dir = tmpDir("council-queued");
+  writeProjectConfig(dir, { name: "queued", agents: [{ id: "lead", kind: "echo" }, { id: "reviewer", kind: "echo" }], brain: { extractor: "off" } });
+  const runtime = await ProjectRuntime.open({ id: "council-queued", dir, name: "queued" });
+  runtime.councils.pollMs = 5;
+  try {
+    await runtime.sendMessage("sleep:2000", "lead");
+    await waitUntil(() => runtime.anyBusy());
+    const council = runtime.councils.start({ goal: "never dispatch this council prompt", planner: "lead", reviewers: ["reviewer"] });
+    await waitUntil(() => runtime.queue.snapshot().items.some(i => i.chat === council.chat));
+    const personal = runtime.enqueue({ text: "my later note", chat: council.chat, source: "user", target: { kind: "agent", agentId: "lead" }, when: { kind: "at", at: Date.now() + 3_600_000 } });
+    await runtime.councils.stop();
+    expect(runtime.queue.snapshot().items.filter(i => i.chat === council.chat).map(i => i.id)).toEqual([personal.id]);
+    await waitUntil(() => runtime.councils.status(council.councilId)?.status === "stopped");
+    await waitUntil(() => !runtime.anyBusy());
+    await runtime.drainPromptQueue();
+    expect(runtime.log.list({ chat: council.chat, kinds: ["message"] })).toHaveLength(0);
+  } finally { await runtime.close(); }
+});
+
+it("clears the completed planner prompt before waiting for a review", async () => {
+  const { host } = fakeHost({ replies: ["the plan"], backtest: [], forward: [], proofs: [] });
+  let reviewing = false;
+  host.startReview = async () => { reviewing = true; return { reviewId: "pending" }; };
+  host.reviewStatus = () => null;
+  const removed: string[] = [];
+  host.removeQueued = (_chat, text) => { removed.push(text); };
+  const council = new CouncilRunner(host);
+  council.pollMs = 5;
+  const run = council.start({ goal: "clear prompt", planner: "lead", reviewers: ["codex"] });
+  await waitUntil(() => reviewing);
+  await council.stop();
+  await waitUntil(() => council.status(run.councilId)?.status === "stopped");
+  expect(removed).toEqual([]);
+});
