@@ -5,10 +5,12 @@
  */
 
 import { useEffect, useState } from "react";
-import { Alert, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { forgetMachine, listMachines, pingDaemon, renamePairedMachine, switchMachine, type Creds } from "./api";
-import { Panel, SectionLabel, TAP } from "./components";
-import { credsOf, type Machine } from "./machines-model";
+import { Btn, Panel, SectionLabel, TAP } from "./components";
+import { credsOf, forgetWithUnregister, type Machine } from "./machines-model";
+import { unregisterPhone } from "./push";
+import { Sheet } from "./observatory";
 import { T, radii } from "./theme";
 
 type Live = { reachable: boolean; latencyMs?: number } | "checking";
@@ -18,6 +20,16 @@ export function MachinesSection(props: { visible: boolean; onSwitch: (c: Creds |
   const [activeId, setActiveId] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, Live>>({});
 
+  const [renaming, setRenaming] = useState<Machine | null>(null);
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const rename = async () => {
+    if (!renaming || !name.trim() || saving) return;
+    setSaving(true);
+    try { await renamePairedMachine(renaming.id, name.trim()); await reload(); setRenaming(null); }
+    catch { Alert.alert("Couldn't rename this computer", "Try again."); }
+    finally { setSaving(false); }
+  };
   const reload = () => listMachines().then(({ machines: m, activeId: a }) => { setMachines(m); setActiveId(a); return m; });
 
   useEffect(() => {
@@ -38,14 +50,24 @@ export function MachinesSection(props: { visible: boolean; onSwitch: (c: Creds |
   };
   const more = (m: Machine) => {
     Alert.alert(m.name, m.url.replace(/^\w+:\/\//, ""), [
-      { text: "Rename", onPress: () => Alert.prompt?.("Rename", "What do you call this computer?", (name) => { if (name) void renamePairedMachine(m.id, name).then(reload); }, "plain-text", m.name) },
-      { text: "Forget on this phone", style: "destructive", onPress: () => void forgetMachine(m.id).then((next) => { void reload(); if (m.id === activeId) props.onSwitch(next); }) },
+      { text: "Rename", onPress: () => { setName(m.name); setRenaming(m); } },
+      { text: "Forget on this phone", style: "destructive", onPress: () => Alert.alert(`Forget ${m.name} on this phone?`, "You'll need to pair again.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Forget computer", style: "destructive", onPress: () => void forgetWithUnregister(() => unregisterPhone(credsOf(m) as Creds), () => forgetMachine(m.id))
+          .then(next => { void reload(); if (m.id === activeId) props.onSwitch(next); })
+          .catch(() => Alert.alert("Couldn't forget this computer", "Try again.")) },
+      ]) },
       { text: "Cancel", style: "cancel" },
     ]);
   };
 
   return (
     <View style={{ gap: 6 }}>
+      <Sheet title="Rename computer" visible={!!renaming} onClose={() => { if (!saving) setRenaming(null); }}>
+        <TextInput accessibilityLabel="Computer name" value={name} onChangeText={setName} maxLength={40} autoFocus returnKeyType="done" onSubmitEditing={() => void rename()}
+          style={{ color: T.text, backgroundColor: T.raised, borderRadius: radii.input, padding: 12, marginBottom: 12 }} />
+        <Btn primary label={saving ? "Saving…" : "Rename"} disabled={!name.trim() || saving} onPress={() => void rename()} />
+      </Sheet>
       <SectionLabel text={machines.length > 1 ? `Computers · ${machines.length}` : "Computers"} />
       <Panel>
         {machines.map((m) => {

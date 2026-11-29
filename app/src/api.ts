@@ -3,6 +3,7 @@
  * Credentials (daemon URL + client token) live in the device keychain.
  */
 
+import { explain, responseBody } from "./r4-phone/transport";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform, type AppStateStatus } from "react-native";
 import type { LiveSnapshot } from "./live-model";
@@ -908,34 +909,22 @@ export async function api<T>(
       },
     });
   } catch (e) {
-    // An abort reads as "Aborted"/"AbortError", which tells a user nothing about
-    // what they were waiting for. Say what actually ran out.
-    if (ctl?.signal.aborted) throw new Error(`timed out after ${Math.round(timeoutMs! / 1000)}s`);
-    // The network went away under us (left the Wi-Fi, tailnet down). If this
-    // pairing has a cloud route, re-decide and carry the call over.
+    if (ctl?.signal.aborted) throw explain(Object.assign(new Error(), { name: "AbortError" }), creds, timeoutMs);
     if (!init?.signal?.aborted) {
       route = await connection.directFailed(creds);
       if (route === "cloud") return viaRelay<T>(creds, path, init, timeoutMs);
     }
-    // "Network request failed" is React Native's words for every one of these.
-    if (e instanceof TypeError) {
-      throw new Error(
-        creds.relay
-          ? "Can't reach your computer, directly or through Loom Cloud. Is Loom running there (loom up)?"
-          : "Can't reach your computer. Is Loom running there (loom up), and is this phone on the same network?",
-      );
-    }
-    throw e;
+    throw explain(e, creds, timeoutMs);
   } finally {
     if (timer) clearTimeout(timer);
   }
   connection.sawDirect(creds);
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const json = await responseBody(res, creds);
   return settle<T>(creds, res.status, json);
 }
 
 async function viaRelay<T>(creds: Creds, path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
-  const client = await connection.relayClient();
+  const client = await connection.relayClient().catch(e => { throw explain(e, creds, timeoutMs); });
   let body: unknown;
   if (typeof init?.body === "string") {
     try {
@@ -948,7 +937,7 @@ async function viaRelay<T>(creds: Creds, path: string, init?: RequestInit, timeo
     auth: `Bearer ${creds.token}`,
     ...(body !== undefined ? { body } : {}),
     ...(timeoutMs ? { timeoutMs } : {}),
-  });
+  }).catch(e => { throw explain(e, creds, timeoutMs); });
   const json = (res.body && typeof res.body === "object" ? res.body : {}) as Record<string, unknown>;
   return settle<T>(creds, res.status, json);
 }
@@ -1692,7 +1681,7 @@ export const decideApproval = (
   decision: "allow" | "allow_session" | "deny",
   message?: string,
 ) =>
-  api<{ ok: boolean }>(c, `/api/projects/${id}/approvals/${encodeURIComponent(approvalId)}`, {
+  phoneApi<{ ok: boolean }>(c, `/api/projects/${id}/approvals/${encodeURIComponent(approvalId)}`, {
     method: "POST",
     body: JSON.stringify({ decision, ...(message ? { message } : {}) }),
   });

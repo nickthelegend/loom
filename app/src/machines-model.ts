@@ -89,3 +89,22 @@ export function forgetRevoked(
   const next = wasActive ? nextAfter(list, gone.id)?.id ?? null : activeMachine(list, activeId)?.id ?? null;
   return { list: removeMachine(list, gone.id), activeId: next, removed: gone, wasActive };
 }
+
+/** Start revocation with captured credentials, then forget locally without waiting for the network. */
+export async function forgetWithUnregister<T>(unregister: () => Promise<unknown>, forget: () => Promise<T>): Promise<T> {
+  try { void unregister().catch(() => { /* Offline computers cannot prevent local forgetting. */ }); }
+  catch { /* A synchronous transport failure must not prevent local forgetting either. */ }
+  return forget();
+}
+
+/** Old daemons lack self-revocation; only those need a separate push unregister. */
+export async function revokePhone(revoke: () => Promise<unknown>, disablePush: () => Promise<unknown>): Promise<void> {
+  try {
+    const result = await revoke();
+    if (result && typeof result === "object" && "revoked" in result && result.revoked === true) return;
+  } catch (error) {
+    const e = error as { status?: number; unexpectedAnswer?: boolean };
+    if (e?.status !== 404 && !e?.unexpectedAnswer) throw error;
+  }
+  await disablePush();
+}

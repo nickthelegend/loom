@@ -36,7 +36,7 @@ export function cachedChatHits(events: Array<{ id: number; kind: string; chat?: 
   }).slice(0, 100);
 }
 
-export interface PendingMessage { id: string; project: string; chat: string; text: string; agentId?: string; plan?: boolean; error?: string }
+export interface PendingMessage { id: string; project: string; chat: string; text: string; agentId?: string; plan?: boolean; error?: string; attempts?: number }
 /** Serial writes and deliveries keep taps, reconnects and a slow disk from losing messages. */
 export class Outbox {
   items: PendingMessage[] = [];
@@ -60,22 +60,39 @@ export class Outbox {
     if (this.inFlight === id) throw new Error("This message is being sent. Check the chat before discarding it.");
     const next = this.items.filter(i => i.id !== id); await this.write(JSON.stringify(next)); this.items = next;
   }); }
+  retry(id: string): Promise<void> { return this.serial(async () => {
+    const next = this.items.map(i => {
+      if (i.id !== id) return i;
+      const { error, attempts, ...item } = i; return item;
+    });
+    await this.write(JSON.stringify(next)); this.items = next;
+  }); }
   flush(allowed: () => boolean = () => true): Promise<void> {
     if (this.flushing) return this.flushing;
     const run = async () => {
       await this.tail;
+      const blocked = new Set<string>();
+      const chatKey = (i: PendingMessage) => JSON.stringify([i.project, i.chat]);
       while (this.items.length && allowed()) {
-        const item = this.items[0]!;
-        if (item.error) return;
+        const item = this.items.find(i => {
+          if (i.error) blocked.add(chatKey(i));
+          return !blocked.has(chatKey(i));
+        });
+        if (!item) return;
         this.inFlight = item.id;
-        try { await this.send(item); }
+        try { const { attempts, ...message } = item; await this.send(message); }
         catch (e) {
           const status = (e as { status?: number }).status;
-          if (status && status >= 400 && status < 500) await this.serial(async () => {
-            const next = this.items.map(i => i.id === item.id ? { ...i, error: e instanceof Error ? e.message : String(e) } : i);
+          const message = e instanceof Error ? e.message : "Couldn't send this message. Try again.";
+          const attempts = (item.attempts ?? 0) + (status && status >= 500 && status < 600 ? 1 : 0);
+          const permanent = (status && status >= 400 && status < 500) ||
+            (status && status >= 500 && /^unknown (project|agent)\b/i.test(message));
+          await this.serial(async () => {
+            const next = this.items.map(i => i.id === item.id ? { ...i, ...(status ? { attempts } : {}), ...((permanent || (status && status >= 500 && attempts >= 5)) ? { error: message } : {}) } : i);
             await this.write(JSON.stringify(next)); this.items = next;
           });
-          return;
+          blocked.add(chatKey(item));
+          continue;
         } finally { this.inFlight = null; }
         await this.remove(item.id);
       }
@@ -85,4 +102,11 @@ export class Outbox {
     void task.then(done, done);
     return task;
   }
+}
+
+/** Persist first, then start delivery without waiting for a reconnect timer. */
+export function deliverOnAdd(queue: Outbox, allowed: () => boolean, failed: (error: unknown) => void): Outbox {
+  const add = queue.add.bind(queue);
+  queue.add = async item => { await add(item); if (allowed()) void queue.flush(allowed).catch(failed); };
+  return queue;
 }

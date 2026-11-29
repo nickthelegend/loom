@@ -7,6 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.mts"
   },
   "dependencies": {
@@ -37,7 +38,8 @@
     "react-native-web": "~0.19.13",
     "expo-quick-actions": "3.0.0",
     "expo-share-intent": "3.0.0",
-    "expo-local-authentication": "~15.0.2"
+    "expo-local-authentication": "~15.0.2",
+    "@react-native-async-storage/async-storage": "1.23.1"
   },
   "devDependencies": {
     "@types/react": "~18.3.12",

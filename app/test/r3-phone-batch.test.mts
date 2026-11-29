@@ -58,16 +58,16 @@ describe("#421 entry points and diff questions", () => {
 });
 
 describe("#421 lock and feedback preferences", () => {
-  it("requires biometrics on cold start and resume, keeps cancellation locked, and ignores the prompt's inactive event", async () => {
+  it("requires authentication on cold start and after 30 seconds away, keeps cancellation locked, and ignores inactive events", async () => {
     const { PhoneLock } = await import("../src/phone-lock-model.ts");
-    let ok = false, calls = 0;
+    let ok = false, calls = 0, now = 0;
     const lock = new PhoneLock(async () => true, async () => {}, async () => true, async () => {
       calls++; lock.activity("inactive"); lock.activity("active"); return ok;
-    }, () => {});
+    }, () => {}, () => now);
     await lock.start(); assert.equal(lock.state.locked, true);
     ok = true; await lock.unlock(); assert.equal(lock.state.locked, false);
-    lock.activity("background"); assert.equal(lock.state.locked, true);
-    lock.activity("active"); await new Promise(r => setImmediate(r));
+    lock.activity("background"); assert.equal(lock.state.locked, false);
+    now = 31_000; lock.activity("active"); await new Promise(r => setImmediate(r));
     assert.equal(lock.state.locked, false); assert.equal(calls, 3);
   });
   it("never accepts an authentication that completes after backgrounding", async () => {

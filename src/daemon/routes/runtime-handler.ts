@@ -16,6 +16,12 @@ export function createRuntimeHandler(ctx: Pick<RouteContext, "runtime">): WithRu
           const rt = await ctx.runtime(String(req.params.id));
           await handler(rt, req, res);
         } catch (err) {
+          // Old runtimes throw plain errors for missing targets. These cannot succeed on retry.
+          if (err instanceof Error && /^unknown (project|agent) "/.test(err.message)) {
+            res.status(err.message.startsWith("unknown project") ? 404 : 400)
+              .json({ error: err.message.replace(/ — run loom init first$/, "") });
+            return;
+          }
           if (err instanceof ChatMoveError) { res.status(err.status).json({ error: err.message }); return; }
           if (err instanceof NotHolderError) {
             res.status(409).json({

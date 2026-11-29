@@ -21,6 +21,15 @@ export function registerClientsRoutes(app: Express, ctx: Pick<RouteContext, "aut
     res.json({ revoked: true });
   });
 
+  // Revoke only the bearer device; no supplied id can select another pairing.
+  app.delete("/api/pair/self", (req, res) => {
+    const me = ctx.auth.clientFor(bearerToken(req.headers.authorization));
+    if (!me) return void res.status(403).json({ error: "device tokens only" });
+    ctx.auth.revoke(me.id);
+    res.json({ revoked: true });
+    ctx.revalidateSockets();
+  });
+
   // A paired device registers (or clears) its Expo push token.
   app.post("/api/push/register", (req, res) => {
     const me = ctx.auth.clientFor(bearerToken(req.headers.authorization));

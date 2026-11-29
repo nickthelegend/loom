@@ -1,3 +1,4 @@
+import { revokePhone } from "./machines-model";
 import { pushRegistration } from "./r4-phone/push-state";
 /**
  * Register this device for pushes: ask permission, fetch the Expo push
@@ -131,7 +132,7 @@ async function register(creds: Creds): Promise<PushState> {
 }
 
 export async function disablePush(creds: Creds): Promise<void> {
-  await api(creds, "/api/push/register", { method: "DELETE" }).catch(() => {});
+  await api(creds, "/api/push/register", { method: "DELETE" }, 3000);
 }
 
 /**
@@ -193,4 +194,17 @@ export function onNotificationOpen(onOpen: (data: unknown) => void): () => void 
     live = false;
     sub?.remove();
   };
+}
+
+export async function notifyApprovalFailure(): Promise<void> {
+  if (Platform.OS === "web") return;
+  await Notifications.scheduleNotificationAsync({
+    content: { title: "Couldn't send your answer", body: "Couldn't send your answer. Open Loom to allow or deny.", data: { screen: "phone-approvals" } },
+    trigger: null,
+  });
+}
+
+/** Old daemons may not support revocation; local forgetting still completes. */
+export async function unregisterPhone(creds: Creds): Promise<void> {
+  await revokePhone(() => api(creds, "/api/pair/self", { method: "DELETE" }, 3000), () => disablePush(creds));
 }

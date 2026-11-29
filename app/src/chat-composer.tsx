@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, Share, Text, TextInput, TouchableOpacity, View } from "react-native";
 import type { ComponentProps } from "react";
 import * as Clipboard from "expo-clipboard";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, type Creds, type LoomEvent } from "./api";
-import { DraftSession, variables, fillVariables, type Draft } from "./chat-composer-model";
+import { DraftSession, recoveryDraft, draftSyncError, variables, fillVariables, type Draft } from "./chat-composer-model";
+import { scopeOf } from "./cache-model";
 import { T } from "./theme";
 
 export function useDaemonDraft(creds: Creds, project: string, chat: string) {
@@ -17,9 +19,12 @@ export function useDaemonDraft(creds: Creds, project: string, chat: string) {
     let live = true;
     active.current = key; current.current = ""; change(""); setError(null);
     const base = `/api/projects/${project}/chats/${encodeURIComponent(chat)}/draft`;
-    session.current = new DraftSession(() => api<Draft>(creds, base), d => api<Draft>(creds, base, { method: "PUT", body: JSON.stringify(d) }),
-      value => { if (live) { current.current = value; change(value); } }, e => { if (live) setError(`Draft sync: ${e instanceof Error ? e.message : String(e)}`); });
-    return () => { live = false; };
+    const localKey = "loom.draft." + scopeOf(JSON.stringify([creds.url, creds.token, project, chat]));
+    const draft = new DraftSession(() => api<Draft>(creds, base, undefined, 4000), d => api<Draft>(creds, base, { method: "PUT", body: JSON.stringify(d) }, 4000),
+      value => { if (live) { current.current = value; change(value); } }, error => { if (live) setError(draftSyncError(error)); },
+      recoveryDraft(AsyncStorage, localKey), () => { if (live) setError(null); });
+    session.current = draft;
+    return () => { live = false; void draft.flush(); };
   }, [creds, project, chat]);
   const setText = (value: string | ((previous: string) => string)) => {
     if (active.current !== key) return;

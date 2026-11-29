@@ -108,3 +108,22 @@ test("a sleeping background computer cannot overwrite the active push status", a
   assert.equal(reg.last(), "on");
   assert.deepEqual(backgroundMachines([{ id: "awake" }, { id: "asleep" }], "awake"), [{ id: "asleep" }]);
 });
+
+test("background fetch failures, aborts and HTML answers have readable explanations", async t => {
+  const { pairedApi } = await import("../src/r4-phone/transport.ts");
+  const request = pairedApi(() => ({ async routeFor() { return "direct"; }, sawDirect() {}, async directFailed() { return "direct"; }, async relayClient() { throw new Error("unused"); } }), async <T>(_c: unknown, _s: number, body: Record<string, unknown>) => body as T);
+  const creds = { url: "http://computer.invalid", token: "test" };
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Network request failed"); });
+  await assert.rejects(request(creds, "/test"), /^Error: Can't reach your computer/);
+  t.mock.method(globalThis, "fetch", async () => { throw Object.assign(new Error("Aborted"), { name: "AbortError" }); });
+  await assert.rejects(request(creds, "/test"), /timed out after 15s/);
+  t.mock.method(globalThis, "fetch", async () => new Response("<html>gateway</html>"));
+  await assert.rejects(request(creds, "/test"), /unexpected answer/);
+});
+
+test("an unmatched notification reply stops after three rotations and is returned as failed", async () => {
+  const { failedReply } = await import("../src/r4-phone/push-state.ts");
+  let queue: Array<{ id: string; text: string; attempts?: number }> = [{ id: "unmatched", text: "Keep this text" }];
+  for (let i = 0; i < 2; i++) { const next = failedReply(queue); assert.equal(next.failed, null); queue = next.pending; }
+  const last = failedReply(queue); assert.deepEqual(last.pending, []); assert.equal(last.failed?.text, "Keep this text");
+});

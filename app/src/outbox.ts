@@ -1,8 +1,11 @@
 import * as FileSystem from "expo-file-system";
 import * as Crypto from "expo-crypto";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { phoneApi as api, kv, type Creds } from "./api";
-import { Outbox } from "./phone-batch-model";
+import { Outbox, deliverOnAdd } from "./phone-batch-model";
+
+let unlocked = false;
+export function setOutboxUnlocked(value: boolean) { unlocked = value; }
 
 const boxes = new Map<string, Promise<Outbox>>();
 export function outbox(creds: Creds): Promise<Outbox> {
@@ -30,7 +33,10 @@ export function outbox(creds: Creds): Promise<Outbox> {
         body: JSON.stringify({ deliveryId: item.id, handoff: true, text: item.text, chat: item.chat,
           ...(item.agentId ? { agentId: item.agentId } : {}), ...(item.plan ? { plan: true } : {}) }),
       }, 15_000));
-      await q.load(); return q;
+      await q.load(); return deliverOnAdd(q, () => unlocked && AppState.currentState === "active", e => {
+        // The persisted message remains available for the reconnect loop.
+        console.warn("Could not update the message queue", e instanceof Error ? e.message : "Storage unavailable");
+      });
     })();
     boxes.set(scope, box);
     void box.catch(() => boxes.delete(scope));
