@@ -135,6 +135,7 @@ describe("what it does about it", () => {
       },
     });
     expect(r).toMatchObject({ reason: "unreachable" });
-    expect(String(shown[0]!.detail)).toContain("ENOTFOUND");
+    expect(String(shown[0]!.detail)).not.toContain("ENOTFOUND");
+    expect(String(shown[0]!.message)).toContain("Couldn’t check for updates");
   });
 });

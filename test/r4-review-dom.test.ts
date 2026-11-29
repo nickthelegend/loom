@@ -63,6 +63,7 @@ it("loads the review diff, updates viewed progress and saves verification and ed
     expect(doc.querySelector('[data-r4-diff]')!.textContent).toContain("module.ts");
     await click('[data-r4-viewed]');
     await waitUntil(() => doc.querySelector('[data-r4-progress]')?.textContent === "1 of 1 viewed");
+    doc.querySelector('[data-r4-run-diff] [data-ask-side="new"]')!.dispatchEvent(new m.dom.window.MouseEvent('contextmenu', { bubbles: true }));
     const attribution = [...doc.querySelectorAll('[data-r4-run-diff] button')].find(b => b.textContent === "Who wrote this?") as HTMLElement;
     expect(attribution).toBeTruthy(); attribution.click(); await waitUntil(() => doc.body.textContent!.includes("plannerbot · chat main"));
     (doc.querySelector('[data-r4-verify]') as HTMLInputElement).value = 'node -e "console.log(123)"';
@@ -100,7 +101,7 @@ it("opens a visible conflict action and releases a resolution hold from the web"
     await waitUntil(() => !!doc.querySelector('.rvbtn[data-view="scm"]')); (doc.querySelector('.rvbtn[data-view="scm"]') as HTMLElement).click();
     await waitUntil(() => !!doc.querySelector('[data-r4="resolve-current"]'));
     const panel = doc.querySelector('[data-r4-panel]') as HTMLDetailsElement;
-    expect(panel.open).toBe(true); expect(panel.querySelector('[data-r4-conflicts]')!.textContent).toContain("Conflicts in 1 files · Resolve with agent");
+    expect(panel.closest('details')?.open).toBe(true); expect(panel.querySelector('[data-r4-conflicts]')!.textContent).toContain("Conflicts in 1 files · Resolve with agent");
     (doc.querySelector('[data-r4="release-hold"]') as HTMLElement).click(); await waitUntil(() => !reviewSettings(dir).hold);
     expect(git("rev-parse", "MERGE_HEAD")).toBeTruthy();
     // The conflict banner acts on the existing merge even with a stale branch form.

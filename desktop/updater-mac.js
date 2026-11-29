@@ -31,6 +31,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 
 /**
  * Was this installed by Homebrew?
@@ -55,6 +56,7 @@ const RELEASES_API = "https://api.github.com/repos/nickthelegend/loom/releases/l
 /** The newest release, with its assets. */
 export async function latestRelease(fetchImpl = fetch) {
   const res = await fetchImpl(RELEASES_API, {
+    signal: AbortSignal.timeout(30000),
     headers: { accept: "application/vnd.github+json", "user-agent": "loom-desktop-updater" },
   });
   if (!res.ok) throw new Error(`the releases API answered ${res.status}`);
@@ -117,27 +119,36 @@ export async function downloadVerified(opts) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, asset.name);
 
-  const sumsRes = await fetchImpl(sums.url, { headers: { "user-agent": "loom-desktop-updater" } });
+  const sumsRes = await fetchImpl(sums.url, { headers: { "user-agent": "loom-desktop-updater" }, signal: AbortSignal.timeout(30000) });
   if (!sumsRes.ok) throw new Error(`couldn't read the checksums (${sumsRes.status})`);
   const want = expectedSum(await sumsRes.text(), asset.name);
   if (!want) throw new Error(`SHA256SUMS.txt doesn't list ${asset.name} — refusing to hand it to you`);
 
-  const dl = await fetchImpl(asset.url, { headers: { "user-agent": "loom-desktop-updater" } });
-  if (!dl.ok || !dl.body) throw new Error(`the download answered ${dl.status}`);
   const hash = crypto.createHash("sha256");
-  const out = fs.createWriteStream(file);
-  let got = 0;
+  let got = 0, idleTimer, output;
+  const controller = new AbortController();
+  const resetIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => controller.abort(new Error('Download stalled')), opts.idleTimeoutMs ?? 60000); idleTimer.unref?.(); };
+  resetIdle();
   try {
-    for await (const chunk of dl.body) {
-      const buf = Buffer.from(chunk);
-      hash.update(buf);
-      got += buf.length;
-      if (!out.write(buf)) await new Promise((r) => out.once("drain", r));
-      onProgress?.({ got, total: asset.size ?? 0 });
-    }
-  } finally {
-    await new Promise((r) => out.end(r));
-  }
+    const dl = await fetchImpl(asset.url, { headers: { "user-agent": "loom-desktop-updater" }, signal: controller.signal });
+    if (!dl.ok || !dl.body) throw new Error(`the download answered ${dl.status}`);
+    output = fs.createWriteStream(file, { fd: fs.openSync(file, "w") });
+    await pipeline((async function* () {
+      for await (const chunk of dl.body) {
+        resetIdle();
+        const buf = Buffer.from(chunk);
+        hash.update(buf);
+        got += buf.length;
+        onProgress?.({ got, total: asset.size ?? 0 });
+        yield buf;
+      }
+    })(), output, { signal: controller.signal });
+  } catch (error) {
+    // An early source error can precede the file stream close event.
+    if (output && !output.closed) { output.destroy(); await new Promise(resolve => output.once("close", resolve)); }
+    fs.rmSync(file, { force: true });
+    throw error;
+  } finally { clearTimeout(idleTimer); }
 
   const sha256 = hash.digest("hex");
   if (sha256 !== want) {

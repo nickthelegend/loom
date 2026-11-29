@@ -50,12 +50,12 @@ it("creates previewed schedules and watches, pauses automation, and resends webh
     await waitUntil(() => Boolean(el("a4-save")));
     set("a4-name", '<img src=x onerror="alert(1)">'); set("a4-prompt", "Check docs"); click("a4-save");
     expect(el("a4-next").textContent).toContain("Preview"); expect(readTriggers(dir).triggers).toHaveLength(0);
-    click("a4-preview"); await waitUntil(() => el("a4-next").textContent?.includes("0 9 * * 1-5") ?? false);
+    click("a4-preview"); await waitUntil(() => el("a4-next").textContent?.includes("Next runs (local time):") ?? false);
     expect(el("a4-next").textContent?.split("\n")).toHaveLength(6);
     click("a4-save"); await waitUntil(() => readTriggers(dir).triggers.length === 1);
     await waitUntil(() => el("a4-edit")?.querySelectorAll("option").length === 2);
     expect(doc.querySelector(".trrow img")).toBeNull();
-    set("a4-kind", "file", "change"); set("a4-when", "docs/**"); set("a4-prompt", "Review {{files}}"); click("a4-save");
+    set("a4-edit", "", "change"); set("a4-kind", "file", "change"); set("a4-when", "docs/**"); set("a4-prompt", "Review {{files}}"); click("a4-save");
     await waitUntil(() => readTriggers(dir).triggers.some(t => t.kind === "file"));
     await waitUntil(() => el("a4-edit")?.querySelectorAll("option").length === 3); click("a4-pause");
     await waitUntil(() => readControl().paused === true);

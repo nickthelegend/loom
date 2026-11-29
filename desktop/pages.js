@@ -27,11 +27,11 @@ export function startingPage(bg) {
 }
 
 /** When the daemon couldn't be reached: what happened, and what to do — for an installed app, not a checkout. */
-export function failedPage(bg, err, { packaged, logPath }) {
+export function failedPage(bg, _err, { packaged, logPath }) {
   const next = packaged
-    ? `<p>Quit Loom and open it again. If macOS asks whether Loom Desktop may access files, choose <b>Allow</b> — ` +
+    ? `<p>Choose Retry to reconnect. If macOS asks whether Loom Desktop may access files, choose <b>Allow</b> — ` +
       `you can also turn it on later in System Settings → Privacy &amp; Security → Files and Folders.</p>` +
       `<p>What the background service said is in <code>${esc(logPath)}</code>.</p>`
     : `<p>Make sure the project is built (<code>npm run build</code>) and try again. The daemon's log is <code>${esc(logPath)}</code>.</p>`;
-  return shell(bg, `<p>Could not start the loom daemon.</p><pre>${esc(err)}</pre>${next}`);
+  return shell(bg, `<p>Could not connect to Loom’s background service.</p><p><a role="button" style="display:inline-block;padding:8px 18px;border:1px solid #737373;border-radius:7px;background:#262626;color:#fafafa;text-decoration:none;font-weight:600" href="https://loom-retry.invalid/">Retry</a></p>${next}`);
 }

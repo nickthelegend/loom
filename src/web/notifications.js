@@ -166,17 +166,20 @@ export function openDialog(scrim, opts){
       input.select();
     });
   }
+  var pendingToastActions = [];
   function toast(msg, action){ if (typeof document === "undefined" || !document) return; var t = document.getElementById("toast"); if (!t) return;
     // while the daemon is down the banner says so once; polls don't each toast it
     if (state.daemonUp === false && /Can’t reach Loom|Failed to fetch|Load failed|NetworkError/i.test(String(msg))) return;
     rememberNotification(msg);
     t.textContent = msg;
-    if (action) {
+    pendingToastActions = pendingToastActions.filter(a => a.active && a.active());
+    if (action) pendingToastActions.push(action);
+    pendingToastActions.forEach(function(action) {
       var button = document.createElement('button'); button.className = 'btn xs'; button.textContent = action.label;
-      button.onclick = function(){ clearTimeout(t._t); t.classList.remove('show'); action.run(); };
+      button.onclick = function(){ clearTimeout(t._t); t.classList.remove('show'); action.run(); if (pendingToastActions.some(a => a.active && a.active())) t.classList.add('show'); };
       t.appendChild(button);
-    }
-    t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, action ? 10000 : 2600); }
+    });
+    t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, pendingToastActions.length ? 10000 : 2600); }
 
   /** Assertive screen-reader announcement for high-stakes moments (an agent
    *  needs you). Cleared then re-set so repeats are re-announced. */

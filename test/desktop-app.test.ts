@@ -335,11 +335,11 @@ describe("starting up, from an installed app", () => {
     expect(page).not.toMatch(/<script/i);
   });
 
-  it("an installed app's error page gives an installed app's advice, and escapes the error", () => {
-    const packaged = html(failedPage("#000", "Error: <boom>", { packaged: true, logPath: "/Users/me/.loom/daemon.log" }));
-    expect(packaged).toContain("Error: &lt;boom&gt;");
-    expect(packaged).toContain("Quit Loom and open it again");
-    expect(packaged).toContain("/Users/me/.loom/daemon.log");
+  it("an installed app's error page offers Retry, hides raw errors and escapes the log path", () => {
+    const packaged = html(failedPage("#000", "Error: <boom>", { packaged: true, logPath: "/Users/<me>/.loom/daemon.log" }));
+    expect(packaged).not.toContain("boom");
+    expect(packaged).toContain("Retry");
+    expect(packaged).toContain("/Users/&lt;me&gt;/.loom/daemon.log");
     expect(packaged).not.toContain("npm run build");
     expect(html(failedPage("#000", "x", { packaged: false, logPath: "l" }))).toContain("npm run build");
   });

@@ -5,7 +5,7 @@ import { copyText } from './clipboard.js';
 import { api } from './connection.js';
 import { esc,hue,money,rel } from './format.js';
 import { ICONS,LOADER } from './icons.js';
-import { toast } from './notifications.js';
+import { toast, askConfirm } from './notifications.js';
 import { permBadge } from './permissions.js';
 import { state } from './state.js';
 import { openJoin } from './join.js';
@@ -626,8 +626,8 @@ import { ORCH_RUN_ST } from './transcript.js';
         .catch(function(err){ gh.disabled = false; gh.innerHTML = ICONS.github + "Sign in with GitHub"; toast(err.message); });
     };
     var so = host.querySelector("[data-tsignout]");
-    if (so) so.onclick = function(){
-      if (!window.confirm("Sign out of Loom Teams on this machine? Your agents keep working; the team view goes quiet until you sign back in.")) return;
+    if (so) so.onclick = async function(){
+      if (!await askConfirm("Sign out of Loom Teams on this machine? Your agents keep working; the team view goes quiet until you sign back in.")) return;
       so.disabled = true;
       act("signout", {}).then(function(){ toast("signed out"); }).catch(function(err){ so.disabled = false; toast(err.message); });
     };

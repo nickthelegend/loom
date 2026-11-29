@@ -102,14 +102,15 @@ export async function macAssist(opts = {}) {
   try {
     release = await mac.latestRelease();
   } catch (err) {
-    await say.showMessageBox({
+    const answer = await say.showMessageBox({
       type: "info",
-      message: `Loom Desktop ${version}`,
-      detail: `Couldn't reach the releases (${String(err?.message ?? err)}).`,
+      message: "Couldn’t check for updates",
+      detail: "Couldn’t check for updates. Check your connection and try again.",
       buttons: ["Open Releases", "Close"],
       defaultId: 1,
       cancelId: 1,
     });
+    if (answer.response === 0) await (opts.openReleases ?? openReleases)();
     return { updated: false, reason: "unreachable" };
   }
 
@@ -141,14 +142,15 @@ export async function macAssist(opts = {}) {
       ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
     });
   } catch (err) {
-    await say.showMessageBox({
+    const answer = await say.showMessageBox({
       type: "error",
       message: "That download wasn't usable",
-      detail: String(err?.message ?? err),
+      detail: /checksum/i.test(String(err?.message)) ? "The download did not match the published checksum. Try downloading it again." : "Try the download again, or open Releases to download it yourself.",
       buttons: ["Open Releases", "Close"],
       defaultId: 1,
       cancelId: 1,
     });
+    if (answer.response === 0) await (opts.openReleases ?? openReleases)();
     return { updated: false, reason: "download-failed" };
   }
 
@@ -209,15 +211,15 @@ export async function checkForUpdates(opts = {}) {
     const result = await updater.checkForUpdates();
     found = result?.updateInfo ?? null;
   } catch (err) {
-    // No feed, no network, a rate limit: not an error worth a stack trace.
-    await say.showMessageBox({
+    const answer = await say.showMessageBox({
       type: "info",
-      message: `Loom Desktop ${version}`,
-      detail: `Couldn't reach the update feed (${String(err?.message ?? err)}).`,
+      message: "Couldn’t check for updates",
+      detail: "Couldn’t check for updates. Check your connection and try again.",
       buttons: ["Open Releases", "Close"],
       defaultId: 1,
       cancelId: 1,
     });
+    if (answer.response === 0) await (opts.openReleases ?? openReleases)();
     return { updated: false, reason: "unreachable" };
   }
 
@@ -243,15 +245,15 @@ export async function checkForUpdates(opts = {}) {
   try {
     await updater.downloadUpdate();
   } catch (err) {
-    await say.showMessageBox({
+    const answer = await say.showMessageBox({
       type: "error",
       message: "The download didn't finish",
-      detail: String(err?.message ?? err),
+      detail: /checksum/i.test(String(err?.message)) ? "The download did not match the published checksum. Try downloading it again." : "Try the download again, or open Releases to download it yourself.",
       buttons: ["Open Releases", "Close"],
       defaultId: 0,
       cancelId: 1,
     });
-    void (opts.openReleases ?? openReleases)();
+    if (answer.response === 0) await (opts.openReleases ?? openReleases)();
     return { updated: false, reason: "download-failed" };
   }
 

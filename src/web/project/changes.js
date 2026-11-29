@@ -191,6 +191,7 @@ export function createChanges(view) {
           if (!host || activeTab !== "subagents") return;
           host.innerHTML = subagentsHtml(r);
           Array.prototype.forEach.call(host.querySelectorAll("[data-subchat]"), function(row){
+            row.onkeydown = function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } };
             row.onclick = function(){
               if (state.setChat) state.setChat(state.pid, row.getAttribute("data-subchat"));
               if (state.showTab) state.showTab("thread");
@@ -206,7 +207,7 @@ export function createChanges(view) {
     function subagentsHtml(r){
       var row = function(s){
         var look = SUB_LOOK[s.status] || ["", "dim"];
-        return '<div class="subrow' + (s.chat ? " click" : "") + '"' + (s.chat ? ' data-subchat="' + esc(s.chat) + '"' : "") + ' title="' + esc(s.goal) + '">' +
+        return '<div class="subrow' + (s.chat ? " click" : "") + '"' + (s.chat ? ' role="button" tabindex="0" data-subchat="' + esc(s.chat) + '"' : "") + ' title="' + esc(s.goal) + '">' +
           avatarFor(s.agentId) +
           '<div class="subtxt"><div class="subname">' + esc(s.name) + "</div>" +
           '<div class="subnote"><span class="subst ' + look[1] + '">' + (s.status === "running" ? '<i class="subpulse"></i>' : "") + esc(look[0]) + "</span>" +
@@ -307,7 +308,7 @@ export function createChanges(view) {
           return '<div class="fl"><span class="ln">' + (i + 1) + '</span><span class="lc">' + (esc(line) || " ") + "</span></div>";
         }).join("") + (j.truncated ? '<div class="sys">\u2026 file truncated at 400KB</div>' : "") + "</div>";
         el.querySelectorAll(".fl").forEach(function(row, i){ row.dataset.askFile = relPath; row.dataset.askLine = String(i + 1); });
-        mountReviewDiff(el, view.pid, state.chat, {});
+        mountReviewDiff(el, view.pid, state.chat, { preview: true });
         el.scrollTop = 0;
       }).catch(function(err){ el.innerHTML = '<div class="sys err">' + esc(err.message) + "</div>"; });
     }

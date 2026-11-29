@@ -1,3 +1,4 @@
+import { applyAppearance } from './theme.js';
 import { ICONS } from './icons.js';
 import { dialog } from './workspace-r4/panels.js';
 import { isGuest } from "./share-live.js";
@@ -7,10 +8,21 @@ import { esc } from './format.js';
 import { state } from './state.js';
 import { toast } from './notifications.js';
 const key = 'loom.phone-r4';
-const defaults = { replies: ['Continue', 'Run the tests', 'Explain that'], textScale: 1, highContrast: false };
+const defaults = { replies: ['Continue', 'Run the tests', 'Explain that'], highContrast: false };
 function prefs() { try { return { ...defaults, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...defaults }; } }
 function save(patch) { localStorage.setItem(key, JSON.stringify({ ...prefs(), ...patch })); appearance(); }
-function appearance() { const p = prefs(); document.documentElement.style.setProperty('--phone-text-scale', '1'); document.documentElement.classList.toggle('phone-contrast', !!p.highContrast); }
+function appearance() {
+  const p = prefs();
+  if (p.textScale !== undefined) {
+    if (p.textScale !== 1 && Number.isFinite(Number(p.textScale)) && !localStorage.getItem('loomPref:textsize')) {
+      const sizes = { s: 0.92, m: 1, l: 1.08, xl: 1.16 };
+      const nearest = Object.keys(sizes).reduce((a, b) => Math.abs(sizes[a] - p.textScale) <= Math.abs(sizes[b] - p.textScale) ? a : b);
+      localStorage.setItem('loomPref:textsize', nearest); applyAppearance();
+    }
+    delete p.textScale; localStorage.setItem(key, JSON.stringify(p));
+  }
+  document.documentElement.classList.toggle('phone-contrast', !!p.highContrast);
+}
 function briefError(error){
   if (!error || /no git remotes found|no GitHub.*remote|not a git repository|point to a known GitHub host/i.test(error)) return '';
   return ' · ' + (/ENOENT.*gh|gh.*ENOENT/.test(error) ? 'GitHub CLI not installed' : 'Could not check pull requests');

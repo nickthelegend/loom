@@ -3,7 +3,7 @@ import { api } from '../connection.js';
 import { renderDiffLines } from '../diff.js';
 import { esc,money,pageGone,rel } from '../format.js';
 import { ICONS,LOADER } from '../icons.js';
-import { toast } from '../notifications.js';
+import { askConfirm, toast } from '../notifications.js';
 import { state } from '../state.js';
 
 /** crew behavior for one mounted project (Agent Teams, Phase 1).
@@ -241,26 +241,28 @@ export function createCrew(view) {
       var requests = (crew.team.teams || []).flatMap(function(team){ return team.crewRequests || []; });
       var jobs = ((crew.runners || {}).jobs || []).filter(function(job){ return job.progress && job.progress.crew; });
       return '<details class="ocard crewteam" id="crew-team-panel"><summary>Team requests and runner crews</summary><div class="cwtestrow">' +
-        '<label>Owner <input class="input" id="crew-request-owner" placeholder="GitHub login"></label><label>Crew <input class="input" id="crew-request-crew" placeholder="ship"></label><label>Seat <input class="input" id="crew-request-seat" placeholder="reviewer"></label>' +
+        '<label>Owner <select class="crewsel" id="crew-request-owner">' + Array.from(new Set((crew.team.teams || []).flatMap(function(team){ return (team.members || []).map(function(m){ return m.github; }); }))).map(function(login){ return '<option value="' + esc(login) + '">' + esc(login) + '</option>'; }).join('') + '</select></label><label>Crew <select class="crewsel" id="crew-request-crew"></select></label><label>Seat <select class="crewsel" id="crew-request-seat"></select></label>' +
         '<label>Read-only request <textarea class="input" id="crew-request-text" maxlength="4000"></textarea></label><button class="btn sm outline" data-crew-team="send">Ask owner</button></div>' +
         requests.map(function(r){ return '<div class="cwtestrow"><span>@' + esc(r.from) + ' → @' + esc(r.owner) + '/' + esc(r.crew) + '/' + esc(r.teammate) + ': ' + esc(r.text) + ' · ' + esc(r.state) + '</span>' +
           (r.owner.toLowerCase() === crew.team.github.toLowerCase() && r.state === "pending" ? '<button class="btn sm primary" data-crew-team="answer" data-request="' + esc(r.id) + '" data-accept="true">Accept read-only request</button><button class="btn sm ghost" data-crew-team="answer" data-request="' + esc(r.id) + '" data-accept="false">Decline</button>' : '') +
-          (r.owner.toLowerCase() === crew.team.github.toLowerCase() && r.state === "accepted" ? '<button class="btn sm outline" data-crew-team="answer" data-request="' + esc(r.id) + '" data-accept="true">Check delivery</button>' : '') + '</div>'; }).join('') +
+          '</div>'; }).join('') +
         '<button class="btn sm outline" data-crew-team="runner-start">Start composer goal on my runner</button>' +
         jobs.map(function(job){ var p = job.progress; return '<div class="cwtestrow"><span>' + esc(p.crew.name) + ' · ' + esc(p.goal) + ' · ' + esc(p.status) + '</span>' +
           (p.crew.pr ? '<a class="btn sm outline" href="' + esc(p.crew.pr) + '" target="_blank" rel="noopener">Review PR</a>' : '') +
-          (job.mine && job.state === "claimed" ? (p.status === "awaiting_approval" ? ['approve','stop'] : p.status === "paused" ? ['resume','stop'] : ['pause','stop']).map(function(action){ return '<button class="btn sm outline" data-crew-team="runner-control" data-job="' + esc(job.id) + '" data-control="' + action + '">' + esc(action) + '</button>'; }).join('') : '') + '</div>'; }).join('') + '</details>';
+          (job.mine && job.state === "claimed" ? (p.status === "awaiting_approval" ? ['approve','stop'] : p.status === "paused" ? ['resume','stop'] : ['pause','stop']).map(function(action){ return '<button class="btn sm outline" data-crew-team="runner-control" data-job="' + esc(job.id) + '" data-control="' + action + '">' + esc({ approve: 'Approve plan', stop: 'Stop runner', resume: 'Resume runner', pause: 'Pause runner' }[action]) + '</button>'; }).join('') : '') + '</div>'; }).join('') + '</details>';
     }
-    function teamAction(el, button){
+    async function teamAction(el, button){
       var action = button.getAttribute("data-crew-team"), c = current(); if (!c || crew.busy) return;
       var value = function(id){ return (el.querySelector('#' + id) || {}).value || ''; };
+      if (action === 'runner-control' && button.dataset.control === 'stop' && !await askConfirm('Stop this runner crew? Active turns will be interrupted.', { danger: true, ok: 'Stop runner' })) return;
       var body = { projectId: view.pid };
+      if (action === 'send' && (!value('crew-request-owner') || !value('crew-request-crew') || !value('crew-request-seat'))) { toast('Choose an owner, crew and seat.'); return; }
       if (action === "send") Object.assign(body, { owner: value('crew-request-owner'), crew: value('crew-request-crew'), teammate: value('crew-request-seat'), text: value('crew-request-text') });
       if (action === "answer") Object.assign(body, { requestId: button.getAttribute('data-request'), accept: button.getAttribute('data-accept') === 'true' });
       if (action === "runner-start") Object.assign(body, { crew: c.id, text: value('crewsaytext') });
       if (action === "runner-control") Object.assign(body, { jobId: button.getAttribute('data-job'), action: button.getAttribute('data-control') });
       crew.busy = action; drawCrew();
-      api('/api/team/crew-requests/' + action, { method: 'POST', body: JSON.stringify(body) }).then(function(result){ toast(result.result && result.result.delivery ? 'Request delivery: ' + result.result.delivery : 'Saved'); return loadCrews(); }).catch(function(error){ toast(error.message); }).finally(function(){ crew.busy = ''; drawCrew(); });
+      api('/api/team/crew-requests/' + action, { method: 'POST', body: JSON.stringify(body) }).then(function(result){ toast(action === 'answer' && !body.accept ? 'Declined' : action === 'send' ? 'Request sent' : action === 'runner-start' ? 'Runner started' : action === 'runner-control' ? ({ stop: 'Runner stopped', pause: 'Runner paused', resume: 'Runner resumed', approve: 'Plan approved' }[body.action]) : result.result && result.result.delivery ? 'Request delivery: ' + result.result.delivery : 'Request accepted'); return loadCrews(); }).catch(function(error){ toast(error.message); }).finally(function(){ crew.busy = ''; drawCrew(); });
     }
 
     function progress(g){
@@ -320,7 +322,7 @@ export function createCrew(view) {
       };
       var out = "";
       if (/^(planning|running|waiting_human|awaiting_approval|waiting_team|paused)$/.test(g.status)) out += b("stop", "Stop", "ghost", ICONS.stop);
-      if (/^(planning|running|awaiting_approval|waiting_team)$/.test(g.status)) out += b("pause", "Pause after active turns", "ghost", ICONS.stop);
+      if (/^(planning|running|awaiting_approval|waiting_team)$/.test(g.status)) out += b("pause", "Pause after active turns", "ghost");
       if (/^(interrupted|stopped|failed|paused)$/.test(g.status) && !g.recovery) out += b("resume", "Resume", "outline", ICONS.play);
       if (g.status === "completed" || (g.cards || []).some(function(x){ return (x.commits || []).length; }))
         out += b("diff", crew.diff && crew.diff.goal === g.id ? "Hide changes" : "View changes", "ghost", ICONS.tree);
@@ -633,7 +635,18 @@ export function createCrew(view) {
 
     function wire(el){
       Array.prototype.forEach.call(el.querySelectorAll("[data-crew-team]"), function(button){ button.disabled = !!crew.busy; });
-      el.onclick = function(ev){
+      var ownerSelect = el.querySelector('#crew-request-owner'), crewSelect = el.querySelector('#crew-request-crew'), seatSelect = el.querySelector('#crew-request-seat');
+      if (ownerSelect) {
+        function choices(){
+          var rows = (crew.team.teams || []).flatMap(function(team){ return (team.presence || []).filter(function(p){ return p.github === ownerSelect.value && p.intent?.crew; }).map(function(p){ return { id: p.intent.crew, name: p.intent.crewName || p.intent.crew, seat: p.intent.teammate, role: p.intent.role }; }); });
+          if (ownerSelect.value === crew.team.github) (crew.list || []).forEach(function(c){ (c.teammates || []).forEach(function(t){ rows.push({ id: c.id, name: c.name, seat: t.id, role: t.role }); }); });
+          return rows;
+        }
+        function seats(){ seatSelect.innerHTML = choices().filter(function(r){ return r.id === crewSelect.value; }).map(function(r){ return '<option value="' + esc(r.seat) + '">' + esc(r.seat + ' · ' + (ROLE[r.role]?.[0] || r.role || 'Teammate')) + '</option>'; }).join('') || '<option value="">No seats available</option>'; }
+        ownerSelect.onchange = function(){ var rows = choices(); crewSelect.innerHTML = Array.from(new Map(rows.map(function(r){ return [r.id, r]; })).values()).map(function(r){ return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('') || '<option value="">No shared crews online</option>'; seats(); };
+        crewSelect.onchange = seats; ownerSelect.onchange();
+      }
+      el.onclick = async function(ev){
         var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
         var x;
         if ((x = t.closest("[data-crew-refresh]"))) { loadCrews(); return; }
@@ -657,7 +670,11 @@ export function createCrew(view) {
         }
         if ((x = t.closest("[data-crew-team]"))) { teamAction(el, x); return; }
         if ((x = t.closest("[data-crew-accept]"))) { act("accept", { card: x.getAttribute("data-crew-accept") }); return; }
-        if ((x = t.closest("[data-crew-act]"))) { act(x.getAttribute("data-crew-act")); return; }
+        if ((x = t.closest("[data-crew-act]"))) {
+          var action = x.getAttribute('data-crew-act');
+          if (['stop', 'apply'].includes(action) && !await askConfirm(action === 'stop' ? 'Stop this crew goal? Active turns will be interrupted; finished work stays.' : 'Apply this goal’s changes to your branch?', { danger: true, ok: action === 'stop' ? 'Stop goal' : 'Apply changes' })) return;
+          act(action); return;
+        }
         if ((x = t.closest("[data-crew-chan]"))) { ev.preventDefault(); openChannel(x.getAttribute("data-crew-chan")); return; }
         if ((x = t.closest("[data-crew-testedit]"))) { crew.editTest = !crew.editTest; drawCrew(); var ti = el.querySelector("#crewtestcmd"); if (ti) ti.focus(); return; }
         if ((x = t.closest("[data-crew-testcancel]"))) { crew.editTest = false; drawCrew(); return; }

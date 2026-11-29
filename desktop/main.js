@@ -1,3 +1,4 @@
+import { mainWindowLifecycle } from './window-lifecycle.js';
 import { createTray, allowedWorkspaceSender, popoutUrl } from "./tray.js";
 import { Tray, nativeImage } from "electron";
 // Loom desktop — a thin Electron shell around the daemon's web app.
@@ -29,6 +30,8 @@ app.setName("Loom Desktop");
 // no flash while the daemon spins up (#0a0a0a dark / #ffffff light).
 const BG = "#0a0a0a";
 let win = null;
+let quickWindow = null;
+const liveMain = mainWindowLifecycle(() => win, createWindow);
 let appOrigin = null;
 let pet = null;
 let tray = null;
@@ -44,11 +47,7 @@ app.on("web-contents-created", (_event, contents) => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  });
+  app.on("second-instance", () => { if (app.isReady()) void openTrayChat(null); });
 }
 
 // The window comes back where you left it. A saved rect that no longer fits a
@@ -86,8 +85,10 @@ function persistBounds(w) {
 }
 
 /** Tell the web app a native menu item was chosen (see preload's onMenu). */
-function menuAction(action) {
-  const target = BrowserWindow.getFocusedWindow() ?? win;
+async function menuAction(action) {
+  const focused = BrowserWindow.getFocusedWindow();
+  const target = focused && !focused.isDestroyed() ? focused : await liveMain();
+  if (action === "r4:popout" && chatWindows.has(target)) return;
   target?.webContents.send("loom:menu", action);
 }
 
@@ -116,11 +117,13 @@ async function createWindow() {
     },
   });
 
+  win.on("focus", buildMenu);
   win.webContents.on("will-attach-webview", attachGuard);
 
   if (saved?.maximized) win.maximize();
   // The tray and popped-out chats remain reachable after closing the main window.
-  win.on("closed", () => { if (process.platform !== "darwin" && !tray?.state().enabled && !chatWindows.size) app.quit(); });
+  const main = win;
+  win.on("closed", () => { if (win === main) win = null; if (process.platform !== "darwin" && !tray?.state().enabled && !chatWindows.size) app.quit(); });
   persistBounds(win);
   attachContextMenu(win.webContents);
 
@@ -144,15 +147,24 @@ async function createWindow() {
     return { action: "deny" };
   });
 
-  // something to look at while the daemon starts — and, if it's slow, why (a macOS permission prompt, usually)
-  await win.loadURL(startingPage(BG)).catch(() => {});
-  try {
-    const { url } = await prepareAppUrl();
-    appOrigin = new URL(url).origin;
-    await win.loadURL(url);
-  } catch (err) {
-    await win.loadURL(failedPage(BG, err, { packaged: app.isPackaged, logPath: daemonLogPath() }));
+  main.webContents.on('will-navigate', (event, url) => {
+    if (url === 'https://loom-retry.invalid/') { event.preventDefault(); void loadMain(); }
+  });
+  let mainLoading = false;
+  async function loadMain(){
+    if (mainLoading || main.isDestroyed()) return; mainLoading = true;
+    try {
+      await main.loadURL(startingPage(BG)).catch(() => {});
+      const { url } = await prepareAppUrl();
+      if (main.isDestroyed()) return;
+      appOrigin = new URL(url).origin;
+      await main.loadURL(url);
+      void tray?.refresh();
+    } catch (err) {
+      if (!main.isDestroyed()) await main.loadURL(failedPage(BG, err, { packaged: app.isPackaged, logPath: daemonLogPath() }));
+    } finally { mainLoading = false; }
   }
+  await loadMain();
 }
 
 /**
@@ -170,6 +182,23 @@ ipcMain.handle("loom:shortcuts", (event, bindings) => {
   return true;
 });
 
+let updating = false;
+async function updateDesktop(){
+  if (updating) return;
+  updating = true;
+  let target;
+  try {
+    target = await liveMain();
+    let lastProgress = -Infinity;
+    await checkForUpdates({ onProgress: ({ got, total }) => { if (Date.now() - lastProgress < 250 && got !== total) return; lastProgress = Date.now(); if (target && !target.isDestroyed()) target.setProgressBar(total ? got / total : 2); } });
+  } catch {
+    await dialog.showMessageBox({ type: 'error', message: "Couldn't check for updates", detail: 'Check your connection and try again.', buttons: ['Close'] });
+  } finally {
+    updating = false;
+    if (target && !target.isDestroyed()) target.setProgressBar(-1);
+  }
+}
+
 function buildMenu() {
   const isMac = process.platform === "darwin";
   const send = (action) => () => menuAction(action);
@@ -184,7 +213,7 @@ function buildMenu() {
             label: app.name,
             submenu: [
               { role: "about" },
-              { label: "Check for Updates…", click: () => void checkForUpdates().catch(() => {}) },
+              { label: "Check for Updates…", click: () => void updateDesktop() },
               { type: "separator" },
               item("Settings…", "settings", "CmdOrCtrl+,"),
               { type: "separator" },
@@ -241,6 +270,7 @@ function buildMenu() {
           item("Orchestra", "tab:orchestra", "CmdOrCtrl+2"),
           item("Crew", "tab:crew", "CmdOrCtrl+3"),
           item("Agents", "tab:fleet", "CmdOrCtrl+4"),
+          item("Team", "tab:team"),
           item("Board", "tab:board", "CmdOrCtrl+5"),
           item("Memory", "tab:brain", "CmdOrCtrl+6"),
           item("Insights", "tab:observatory", "CmdOrCtrl+7"),
@@ -267,7 +297,7 @@ function buildMenu() {
           { role: "togglefullscreen" },
           { type: "separator" },
           { role: "reload" },
-          { role: "toggleDevTools" },
+          { role: "toggleDevTools", accelerator: "F12" },
         ],
       },
       {
@@ -299,14 +329,14 @@ function buildMenu() {
           item("Invite a Teammate…", "invite", "CmdOrCtrl+Shift+U"),
           item("Join with an Invite Link…", "join"),
           { type: "separator" },
-          item("Team Activity", "tab:fleet"),
+          item("Team Activity", "tab:team"),
           item("Team Settings…", "team-settings"),
           { type: "separator" },
           item("Connect a Phone…", "pair", "CmdOrCtrl+Shift+P"),
           item("Loom Cloud…", "cloud"),
         ],
       },
-      { role: "windowMenu", submenu: [item("Saved Layouts…", "r4:layouts"), item("Pop Chat Out", "r4:popout"), { type: "separator" }, { role: "minimize" }, { role: "zoom" }, { role: "front" }] },
+      { role: "windowMenu", submenu: [item("Saved Layouts…", "r4:layouts"), { ...item("Pop Chat Out", "r4:popout"), visible: !chatWindows.has(BrowserWindow.getFocusedWindow()) }, { type: "separator" }, { role: "minimize" }, { role: "zoom" }, { role: "front" }] },
       {
         role: "help",
         submenu: [
@@ -314,7 +344,7 @@ function buildMenu() {
           { label: "Documentation", click: () => shell.openExternal("https://github.com/nickthelegend/loom#readme") },
           { label: "Report an Issue…", click: () => shell.openExternal("https://github.com/nickthelegend/loom/issues/new") },
           { type: "separator" },
-          ...(isMac ? [] : [{ label: "Check for Updates…", click: () => void checkForUpdates().catch(() => {}) }]),
+          ...(isMac ? [] : [{ label: "Check for Updates…", click: () => void updateDesktop() }]),
           { label: "Loom on GitHub", click: () => shell.openExternal("https://github.com/nickthelegend/loom") },
         ],
       },
@@ -414,16 +444,16 @@ ipcMain.handle("loom:notify", (_e, payload) => {
     replyPlaceholder: "Answer\u2026",
     silent: false,
   });
-  note.on("click", () => {
-    const target = win && !win.isDestroyed() ? win : null;
+  note.on("click", async () => {
+    const target = await liveMain();
     if (!target) return;
     if (target.isMinimized()) target.restore();
     target.show();
     target.focus();
     target.webContents.send("loom:notify-action", { kind: "open", chat: p.chat ?? null, project: p.project ?? null });
   });
-  note.on("reply", (_ev, reply) => {
-    const target = win && !win.isDestroyed() ? win : null;
+  note.on("reply", async (_ev, reply) => {
+    const target = await liveMain();
     if (!target) return;
     target.webContents.send("loom:notify-action", {
       kind: "reply",
@@ -453,7 +483,7 @@ app.whenReady().then(() => {
     }
   }
   buildMenu();
-  void createWindow();
+  void liveMain();
   // The pet floats over everything and shows what the agents are doing; a
   // click brings Loom (and that chat) to the front.
   pet = createPet({
@@ -462,11 +492,11 @@ app.whenReady().then(() => {
       return c ? { base: `http://${c.host}:${c.port}`, adminToken: c.adminToken } : null;
     },
     openChat: async (target) => {
-      if (!win || win.isDestroyed()) await createWindow();
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      if (target) win.webContents.send("loom:notify-action", { kind: "open", project: target.project, chat: target.chat ?? null });
+      const main = await liveMain(); if (!main || main.isDestroyed()) return;
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+      if (target) main.webContents.send("loom:notify-action", { kind: "open", project: target.project, chat: target.chat ?? null });
     },
     onToggle: () => buildMenu(),
   });
@@ -481,7 +511,7 @@ app.whenReady().then(() => {
   if (petEnabled()) setTimeout(() => pet.show(), 1500);
   app.on("activate", () => {
     // the pet is a window too, so "no windows" isn't the test
-    if (!win || win.isDestroyed()) void createWindow();
+    if (!win || win.isDestroyed()) void liveMain();
   });
 });
 
@@ -490,19 +520,29 @@ app.on("window-all-closed", () => {
 });
 
 async function openTrayChat(target) {
-  if (!win || win.isDestroyed()) await createWindow();
-  if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
-  if (target) win.webContents.send("loom:notify-action", { kind: "open", project: target.project, chat: target.chat });
+  const main = await liveMain(); if (!main || main.isDestroyed()) return;
+  if (main.isMinimized()) main.restore();
+  main.show(); main.focus();
+  if (target) main.webContents.send("loom:notify-action", { kind: "open", project: target.project, chat: target.chat });
 }
 function createChatWindow(url, quick = false) {
+  if (quick && quickWindow && !quickWindow.isDestroyed()) { quickWindow.show(); quickWindow.focus(); return quickWindow; }
   const child = new BrowserWindow({ width: quick ? 480 : 820, height: quick ? 440 : 720, minWidth: 360, minHeight: 300,
     title: quick ? "Quick send · Loom" : "Loom chat", backgroundColor: BG,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: PRELOAD } });
-  chatWindows.add(child); child.on("closed", () => { chatWindows.delete(child); if (process.platform !== "darwin" && !tray?.state().enabled && !chatWindows.size && (!win || win.isDestroyed())) app.quit(); });
+  if (quick) quickWindow = child;
+  child.on("focus", buildMenu);
+  chatWindows.add(child); child.on("closed", () => { if (quickWindow === child) quickWindow = null; chatWindows.delete(child); if (process.platform !== "darwin" && !tray?.state().enabled && !chatWindows.size && (!win || win.isDestroyed())) app.quit(); });
   child.webContents.setWindowOpenHandler(({ url }) => { try { const u = new URL(url); if (["https:", "http:"].includes(u.protocol)) void shell.openExternal(u.href); } catch {} return { action: "deny" }; });
-  for (const event of ["will-navigate", "will-redirect"]) child.webContents.on(event, (e, destination) => { try { const u = new URL(destination); if (u.origin !== appOrigin || u.pathname !== "/app") e.preventDefault(); } catch { e.preventDefault(); } });
-  attachContextMenu(child.webContents); void child.loadURL(url); return child;
+  for (const event of ["will-navigate", "will-redirect"]) child.webContents.on(event, (e, destination) => { if (destination === "https://loom-retry.invalid/") { e.preventDefault(); void loadChild(); return; } try { const u = new URL(destination); if (u.origin !== appOrigin || u.pathname !== "/app") e.preventDefault(); } catch { e.preventDefault(); } });
+  let childLoading = false;
+  async function loadChild(){
+    if (childLoading || child.isDestroyed()) return; childLoading = true;
+    try { await child.loadURL(url); }
+    catch (err) { if (!child.isDestroyed()) await child.loadURL(failedPage(BG, err, { packaged: app.isPackaged, logPath: daemonLogPath() })); }
+    finally { childLoading = false; }
+  }
+  attachContextMenu(child.webContents); void loadChild(); return child;
 }
 ipcMain.handle("loom:tray", (event, value) => {
   if (!allowedWorkspaceSender(event, appOrigin) || !tray) throw new Error("Not a Loom window");
@@ -511,5 +551,6 @@ ipcMain.handle("loom:tray", (event, value) => {
 ipcMain.handle("loom:pop-chat", (event, value) => {
   const url = popoutUrl(value, appOrigin);
   if (!allowedWorkspaceSender(event, appOrigin) || !url) throw new Error("Invalid chat window");
+  if (chatWindows.has(BrowserWindow.fromWebContents(event.sender))) return false;
   createChatWindow(url); return true;
 });

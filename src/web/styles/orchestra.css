@@ -502,3 +502,11 @@
 .r4-actions{display:flex;flex-wrap:wrap;gap:8px}
 .r4-compare{overflow:auto}.r4-compare table{width:100%;table-layout:fixed;min-width:500px;border-collapse:collapse}
 .r4-compare td,.r4-compare th{vertical-align:top;text-align:left;padding:8px;border:1px solid var(--border);overflow-wrap:anywhere;font-size:12px}
+
+.oacts>.r4-orch{border:0;background:transparent;padding:0;margin:0;min-width:0;max-width:100%;box-shadow:none}
+.r4-orch [data-more]>summary{border:1px solid var(--border);border-radius:var(--radius-md);padding:6px 10px}
+.r4-orch [data-more][open]{width:min(420px,100%)}
+.r4-orch [data-more][open]>:not(summary){margin:10px 0}
+.orun:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.r4-orch label:has(>input[type=checkbox]){display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px}
+.r4-orch label>input[type=checkbox]{width:auto;flex:none;margin:0}

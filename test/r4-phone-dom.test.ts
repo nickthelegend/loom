@@ -57,7 +57,7 @@ it("mounts Phone & notifications, persists quiet hours and chat level, escapes r
     (doc.querySelector("[data-replies]") as HTMLTextAreaElement).value = "Explain that\nShip it"; click("[data-save-replies]");
     expect(doc.querySelector("[data-scale]")).toBeNull();
     const contrast = doc.querySelector("[data-contrast]") as HTMLInputElement; contrast.checked = true; contrast.dispatchEvent(new w.Event("change"));
-    expect(doc.documentElement.classList.contains("phone-contrast")).toBe(true); expect(doc.documentElement.style.getPropertyValue("--phone-text-scale")).toBe("1");
+    expect(doc.documentElement.classList.contains("phone-contrast")).toBe(true); expect(doc.documentElement.style.getPropertyValue("--phone-text-scale")).toBe("");
     expect(JSON.parse(w.localStorage.getItem("loom.phone-r4")!).replies).toEqual(["Explain that", "Ship it"]);
     click("[data-close]"); await waitUntil(() => doc.querySelector("[data-quick-replies] button")?.textContent === "Explain that");
     expect(mounted.errors).toEqual([]);

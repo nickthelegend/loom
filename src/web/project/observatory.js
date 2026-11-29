@@ -1,4 +1,4 @@
-import { mountR4Insights } from './insights-r4.js';
+import { mountR4Insights, mountR4Alerts } from './insights-r4.js';
 import { api } from '../connection.js';
 import { esc,money } from '../format.js';
 import { ICONS,LOADER } from '../icons.js';
@@ -36,6 +36,7 @@ export function createObservatory(view) {
         api("/api/projects/" + p.id + "/events?limit=500").catch(function(){ return {}; }),
         api("/api/projects/" + p.id + "/insights/health").catch(function(){ return {}; })
       ]).then(function(res){
+        if (!el.isConnected || state.project?.id !== p.id) return;
         state.obHealth = res[2] || {};
         state.obKairo = (res[0] && res[0].kairo) || {};
         renderObservatory(el, p, (res[0] && res[0].metrics) || {}, (res[1] && res[1].events) || []);
@@ -271,7 +272,10 @@ export function createObservatory(view) {
     }
 
     function renderObservatory(el, p, m, events){
-      var r4Existing = el.querySelector(".r4insights");
+      if (state.obView === "travel" && el.querySelector("#obtravel") && state.obTravelProject?.id === p.id) return;
+      if (state.obTravel?.timer) { clearInterval(state.obTravel.timer); state.obTravel.timer = null; }
+      var alertFocus = el.querySelector("[data-loom-alerts]")?.contains(document.activeElement) ? document.activeElement : null;
+      var r4Existing = el.querySelector(".r4insights"), r4AlertsExisting = el.querySelector("[data-loom-alerts]");
       var agents = (p.agents || []), byAgent = obByAgent(m);
       var active = agents.filter(function(a){ return a.busy; }).length;
       var totalUsd = m.totalUsd != null ? m.totalUsd : (p.costUsd || 0);
@@ -297,7 +301,7 @@ export function createObservatory(view) {
       // Six views, ordered by the question people arrive with. "Replay" is the
       // old Time Travel: it absorbed the separate span-replay tab, which scrubbed
       // the same run on a second slider and left everyone asking which was which.
-      var VIEWS = [["metrics", "Metrics"], ["usage", "Spend & tokens"], ["canvas", "Live fleet"], ["graph", "Handoffs"], ["alerts", "Self-heal"], ["timeline", "Timeline"], ["decisions", "Decisions"], ["logs", "Logs"], ["travel", "Replay"]];
+      var VIEWS = [["metrics", "Metrics"], ["usage", "Spend & tokens"], ["canvas", "Live fleet"], ["graph", "Handoffs"], ["alerts", "Alerts"], ["timeline", "Timeline"], ["decisions", "Decisions"], ["logs", "Logs"], ["travel", "Replay"]];
       var tabs = VIEWS.map(function(v){
         var on = state.obView === v[0];
         return '<button class="obtab' + (on ? " on" : "") + '" role="tab" aria-selected="' + on + '" tabindex="' + (on ? "0" : "-1") + '" data-obv="' + v[0] + '">' + esc(v[1]) + "</button>";
@@ -400,7 +404,7 @@ export function createObservatory(view) {
       if (state.obView === "usage") observatoryUsage(p);
       if (state.obView === "decisions") observatoryDecisions(p);
       if (state.obView === "logs") observatoryLogs(p);
-      if (state.obView === "alerts") observatoryAlerts(p, events);
+      if (state.obView === "alerts") observatoryAlerts(p, events, r4AlertsExisting, alertFocus);
       if (state.obView === "travel") observatoryTravel(p);
       if (state.obView === "metrics") mountR4Insights(el.querySelector(".obbody"), p, r4Existing);
     }
@@ -409,16 +413,17 @@ export function createObservatory(view) {
     function openTriage(p, agent){
       if (document.querySelector(".scrim")) return;
       var scrim = document.createElement("div"); scrim.className = "scrim";
-      scrim.innerHTML = '<div class="modal triagemodal"><div class="modalhead">Triage \u00b7 ' + esc(agent) +
+      scrim.innerHTML = '<div class="modal triagemodal" role="dialog" aria-modal="true" aria-label="Agent triage"><div class="modalhead">Triage \u00b7 ' + esc(agent) +
         '<button class="iconbtn" id="tx" aria-label="close">' + ICONS.x + "</button></div>" +
         '<div class="modalbody"><div class="loader"><i></i><i></i><i></i><i></i></div>' +
         '<div class="obsub" style="text-align:center;margin-top:10px">Reading ' + esc(agent) + "\u2019s traces\u2026</div></div></div>";
+      var previousFocus = document.activeElement;
       document.body.appendChild(scrim);
-      function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); }
+      function close(){ scrim.remove(); previousFocus?.focus(); document.removeEventListener("keydown", onKey); }
       function onKey(e){ if (e.key === "Escape") close(); }
       document.addEventListener("keydown", onKey);
       scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
-      document.getElementById("tx").onclick = close;
+      scrim.querySelector("#tx").onclick = close; scrim.querySelector("#tx").focus();
       api("/api/projects/" + p.id + "/triage/" + encodeURIComponent(agent))
         .then(function(r){
           var t = (r && r.triage) || {};
@@ -571,6 +576,7 @@ export function createObservatory(view) {
           b.onclick = function(){ state.obUsageDays = Number(b.getAttribute("data-udays")); host.innerHTML = LOADER; observatoryUsage(p); };
         });
         Array.prototype.forEach.call(host.querySelectorAll("[data-uchat]"), function(row){
+          row.onkeydown = function(e){ if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
           row.onclick = function(){ if (state.setChat) state.setChat(state.pid, row.getAttribute("data-uchat")); if (state.showTab) state.showTab("thread"); };
         });
       }).catch(function(e){ host.innerHTML = '<div class="obnote">Usage unavailable \u2014 ' + esc(e.message) + "</div>"; });
@@ -623,7 +629,7 @@ export function createObservatory(view) {
         return "<tr><td><code>" + esc(m.model) + '</code></td><td class="num">' + money(m.usd) + estNote(m) + "</td><td>" + shareBar(m) + " " + share(m) + '</td><td class="num">' + m.turns + '</td><td class="num">' + tok(m.tokensIn) + '</td><td class="num">' + tok(m.tokensOut) + '</td><td class="num">' + money(m.turns ? m.usd / m.turns : 0) + "</td></tr>";
       }).join("");
       var chatRows = (u.byChat || []).map(function(c){
-        return '<tr class="uclick" data-uchat="' + esc(c.chat) + '"><td>' + esc(c.title || c.chat) + '</td><td class="num">' + money(c.usd) + '</td><td class="num">' + c.turns + '</td><td class="num">' + tok(c.tokensIn + c.tokensOut) + "</td></tr>";
+        return '<tr class="uclick" role="button" tabindex="0" data-uchat="' + esc(c.chat) + '"><td>' + esc(c.title || c.chat) + '</td><td class="num">' + money(c.usd) + '</td><td class="num">' + c.turns + '</td><td class="num">' + tok(c.tokensIn + c.tokensOut) + "</td></tr>";
       }).join("");
       var toolRows = (u.byTool || []).map(function(x){
         return "<tr><td><code>" + esc(x.tool) + '</code></td><td class="num">' + x.calls + '</td><td class="num">' + (x.failures ? '<span class="cdel">' + x.failures + "</span>" : "0") + "</td></tr>";
@@ -746,7 +752,7 @@ export function createObservatory(view) {
     }
 
     // ---- KAIRO-style dense metrics panels (above the fleet table) ----------
-    function fmtMs(ms){ ms = Number(ms) || 0; if (ms < 1000) return ms + "ms"; if (ms < 60000) return (ms / 1000).toFixed(1) + "s"; return Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s"; }
+
 
     function kmSpark(values, cls){
       values = values || []; if (!values.length) return "";
@@ -892,7 +898,8 @@ export function createObservatory(view) {
      * agents are still paused. It can tell you an alert fired; only this
      * can tell you the fleet reacted.
      */
-    function observatoryAlerts(p, events){
+    function observatoryAlerts(p, events, existing, focused){
+      const focusOwner = document.activeElement;
       var host = document.getElementById("obalerts"); if (!host) return;
       // Fetched fresh, not read off the project object we were handed: a pause
       // arrives over a webhook, so the cached copy is precisely the
@@ -902,6 +909,9 @@ export function createObservatory(view) {
         p.quarantine = proj.quarantine || {};
         host.innerHTML = alertsHtml(p.quarantine, events);
         wireAlertLifts(host, p, events);
+        if (existing) host.appendChild(existing);
+        mountR4Alerts(host, p);
+        if (focused?.isConnected && (document.activeElement === focusOwner || document.activeElement === document.body)) focused.focus({ preventScroll: true });
       }).catch(function(){
         host.innerHTML = '<div class="obnote">Self-heal state unavailable \u2014 the daemon didn\u2019t answer. Switch tabs and back to retry.</div>';
       });
@@ -974,7 +984,7 @@ export function createObservatory(view) {
 
       return '<div class="alwrap">' + nowCard +
         '<div class="alsec">HISTORY \u00b7 ' + episodes.length + " episode" + (episodes.length === 1 ? "" : "s") + "</div>" + hist +
-        '<div class="alfoot">Alert rules live in your monitoring backend. ' +
+        '<div class="alfoot">Manage Loom alert rules below. External monitoring can also send alerts here. ' +
         "A firing alert refuses that agent the baton; a resolved one gives it back.</div></div>";
     }
 
@@ -989,7 +999,9 @@ export function createObservatory(view) {
             .then(function(r){
               toast("lifted the pause on " + agent);
               p.quarantine = (r && r.quarantine) || {};
+              var rules = host.querySelector("[data-loom-alerts]");
               host.innerHTML = alertsHtml(p.quarantine, events);
+              if (rules) host.appendChild(rules);
               wireAlertLifts(host, p, events);
             })
             .catch(function(err){ toast(err.message); b.disabled = false; b.textContent = "Lift"; });
@@ -1136,6 +1148,7 @@ export function createObservatory(view) {
         api("/api/projects/" + p.id + "/decisions").catch(function(){ return {}; }),
         api("/api/projects/" + p.id + "/insights/spans?limit=200").catch(function(){ return {}; })
       ]).then(function(res){
+        if (!host.isConnected || state.obView !== "travel" || state.project?.id !== p.id) return;
         var snaps = (res[0] && res[0].snapshots) || [], decs = (res[1] && res[1].decisions) || [];
         var spans = (res[2] && res[2].spans) || [];
         state.obReplaySrc = (res[2] && res[2].from) || "";
@@ -1144,25 +1157,26 @@ export function createObservatory(view) {
         // Turns, oldest first, so a frame can find the one running at its instant.
         var turns = spans.filter(function(s){ return s.name === "gen_ai.agent.turn" && s.agent; })
           .slice().sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); });
-        state.obTravel = { snaps: snaps, byId: byId, turns: turns, i: 0, timer: null };
+        if (state.obTravel?.timer) clearInterval(state.obTravel.timer);
+        var travel = state.obTravel = { snaps: snaps, byId: byId, turns: turns, i: 0, timer: null };
         var markers = snaps.map(function(s, i){
           var pct = (snaps.length <= 1 ? 0 : (i / (snaps.length - 1)) * 100);
           var col = s.triggerEvent.type === "error" ? "var(--err)" : s.triggerEvent.type === "decision" ? "var(--primary)" : "var(--border)";
           return '<div class="ttmarker" style="left:' + pct.toFixed(1) + "%;background:" + col + '" title="' + esc(s.triggerEvent.description) + '"></div>';
         }).join("");
         host.innerHTML =
-          '<div class="ttheader"><div class="ttctrls"><button class="ttbtn" id="ttprev">\u25c0</button><button class="ttbtn ttplay" id="ttplay">\u25b6 Play</button><button class="ttbtn" id="ttnext">\u25b6</button></div><div class="ttframe">Frame <span id="ttnum">1</span> / ' + snaps.length + "</div></div>" +
+          '<div class="ttheader"><div class="ttctrls"><button class="ttbtn" id="ttprev" aria-label="Previous frame">\u25c0</button><button class="ttbtn ttplay" id="ttplay">\u25b6 Play</button><button class="ttbtn" id="ttnext" aria-label="Next frame">\u25b6</button></div><div class="ttframe">Frame <span id="ttnum">1</span> / ' + snaps.length + "</div></div>" +
           '<div class="tttimeline"><input type="range" class="ttscrub" id="ttscrub" aria-label="Scrub the run timeline" aria-valuetext="frame 1 of ' + snaps.length + '" min="0" max="' + (snaps.length - 1) + '" value="0"><div class="ttmarkers">' + markers + "</div></div>" +
           '<div class="ttbody"><div class="ttstate" id="ttstate"></div><div class="ttevent" id="ttevent"></div></div>';
         var scrub = host.querySelector("#ttscrub");
-        function go(i){ state.obTravel.i = i; scrub.value = i; scrub.setAttribute("aria-valuetext", "frame " + (i + 1) + " of " + snaps.length); updateTravelFrame(); }
+        function go(i){ travel.i = i; scrub.value = i; scrub.setAttribute("aria-valuetext", "frame " + (i + 1) + " of " + snaps.length); updateTravelFrame(); }
         scrub.oninput = function(){ go(Number(scrub.value)); };
         host.querySelector("#ttprev").onclick = function(){ if (state.obTravel.i > 0) go(state.obTravel.i - 1); };
         host.querySelector("#ttnext").onclick = function(){ if (state.obTravel.i < snaps.length - 1) go(state.obTravel.i + 1); };
         host.querySelector("#ttplay").onclick = function(){
-          var t = state.obTravel, btn = this;
+          var t = travel, btn = this;
           if (t.timer){ clearInterval(t.timer); t.timer = null; btn.textContent = "\u25b6 Play"; }
-          else { btn.textContent = "\u23f8 Pause"; t.timer = setInterval(function(){ if (t.i < snaps.length - 1) go(t.i + 1); else { clearInterval(t.timer); t.timer = null; btn.textContent = "\u25b6 Play"; } }, 800); }
+          else { btn.textContent = "\u23f8 Pause"; t.timer = setInterval(function(){ if (!host.isConnected || state.obTravel !== t || state.tab !== "observatory") { clearInterval(t.timer); t.timer = null; return; } if (t.i < snaps.length - 1) go(t.i + 1); else { clearInterval(t.timer); t.timer = null; btn.textContent = "\u25b6 Play"; } }, 800); }
         };
         updateTravelFrame();
       }).catch(function(){ host.innerHTML = '<div class="obnote">Time-travel unavailable \u2014 the daemon didn\u2019t answer. Switch tabs and back to retry.</div>'; });
@@ -1516,3 +1530,5 @@ export function createObservatory(view) {
     }
 return { trunc, drawObservatory };
 }
+
+export function fmtMs(ms){ ms = Number(ms) || 0; if (ms < 1000) return ms + "ms"; if (ms < 60000) return (ms / 1000).toFixed(1) + "s"; return Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s"; }

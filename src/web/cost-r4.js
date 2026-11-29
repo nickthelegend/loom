@@ -15,8 +15,25 @@ export async function renderCostSettings(el, pid, request = api){
   const prices = el.querySelector('[data-prices]'), budget = el.querySelector('[data-budget]');
   try {
     const r = await request('/api/prices');
-    prices.innerHTML = '<label class="mrlabel">Price overrides · USD per million tokens<textarea data-r4="prices" rows="4">' + esc(JSON.stringify(r.overrides, null, 2)) + '</textarea></label><div class="pd">Example: {"my-model":{"in":1,"out":3,"cacheRead":0.1}}. Remove a row to restore catalog pricing. Unknown models remain unknown.</div>' + button('prices-save', 'Save prices');
-    action(el, 'prices-save', async () => { await request('/api/prices', { method: 'PUT', body: JSON.stringify({ overrides: JSON.parse(value(el, 'prices')) }) }); el.querySelector('[role="status"]').textContent = 'Prices saved'; });
+    prices.innerHTML = '<p class="pd">Price overrides · USD per million tokens. Remove a row to restore catalog pricing.</p><div data-price-rows></div>' + button('prices-add', 'Add model') + button('prices-save', 'Save prices');
+    function row(model, rates = {}) {
+      const el = document.createElement('fieldset'); el.dataset.priceRow = '';
+      el.innerHTML = '<legend>Model prices</legend><label class="mrlabel">Model<input data-price-model value="' + esc(model) + '"></label>' + [['in','Input'],['out','Output'],['cacheRead','Cache read']].map(([key, label]) => '<label class="mrlabel">' + label + '<input type="number" min="0" step="any" data-price="' + key + '" value="' + esc(rates[key] ?? '') + '"></label>').join('') + '<button type="button" class="btn sm" data-price-remove>Remove model</button>';
+      el.querySelector('[data-price-remove]').onclick = () => el.remove(); prices.querySelector('[data-price-rows]').appendChild(el);
+    }
+    Object.entries(r.overrides || {}).forEach(([model, rates]) => row(model, rates));
+    action(el, 'prices-add', () => row(''));
+    action(el, 'prices-save', async () => {
+      const overrides = {};
+      prices.querySelectorAll('[data-price-row]').forEach(el => {
+        const model = el.querySelector('[data-price-model]').value.trim();
+        if (!model || Object.hasOwn(overrides, model)) throw new Error('Give each row a unique model name.');
+        const rates = {};
+        el.querySelectorAll('[data-price]').forEach(input => { if (input.value !== '') { const value = Number(input.value); if (!Number.isFinite(value) || value < 0) throw new Error('Prices must be zero or greater.'); rates[input.dataset.price] = value; } });
+        Object.defineProperty(overrides, model, { value: rates, enumerable: true });
+      });
+      await request('/api/prices', { method: 'PUT', body: JSON.stringify({ overrides }) }); el.querySelector('[role="status"]').textContent = 'Prices saved';
+    });
   } catch (e) { fail(prices, e); }
   if (!pid) return;
   try {

@@ -43,7 +43,7 @@ function mount(intercept?: (url: URL, init: RequestInit | undefined, response: R
       window.fetch = ((input: string, init?: RequestInit) => closed ? never : fetch(new URL(String(input), base), init).then(response => closed ? never : intercept ? intercept(new URL(String(input), base), init, response) : response)) as typeof window.fetch;
       window.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof window.WebSocket;
       window.localStorage.setItem("loomClientToken", token);
-      window.localStorage.setItem("loomDevMode", "1");
+      window.localStorage.setItem("loomDevMode", "1"); window.confirm = () => true;
     },
   });
   live.push(() => { closed = true; for (const socket of sockets) { socket.removeAllListeners(); socket.on("error", () => {}); socket.terminate(); } dom.window.close(); });
@@ -52,14 +52,16 @@ function mount(intercept?: (url: URL, init: RequestInit | undefined, response: R
   return { dom, $, click, errors };
 }
 
-it("asks with escaped citations, filters tag chips, edits paths, teaches and shows changes", async () => {
+it("asks with escaped citations, filters visible tags through Filters, edits paths, teaches and shows changes", async () => {
   const memory = (await rest<{ memory: Memory }>("/brain", "POST", { text: "r4451dom Run npm test <script>unsafe()</script>", kind: "fact", tags: ["tests"] })).memory;
   const m = mount(); await waitUntil(() => !!m.$('.tab[data-tab="brain"]')); m.click('.tab[data-tab="brain"]');
   await waitUntil(() => !!m.$('[data-ask]'));
   const submit = (selector: string) => m.$(selector)!.dispatchEvent(new m.dom.window.Event('submit', { bubbles: true, cancelable: true }));
   (m.$('[data-ask] input[name="question"]') as HTMLInputElement).value = "r4451dom npm test"; submit('[data-ask]');
   await waitUntil(() => !!m.$('[data-citation]')); expect(m.$('[data-answer]')?.textContent).toContain(memory.id); expect(m.$('[data-answer] script')).toBeNull();
-  m.click('[data-tag="tests"]'); await waitUntil(() => (m.$('#brain-filters input[name="tag"]') as HTMLInputElement)?.value === "tests");
+  expect(m.$(`[data-mid="${memory.id}"] .memory-metadata`)?.textContent).toContain('#tests');
+  (m.$('#brain-filters input[name="tag"]') as HTMLInputElement).value = 'tests'; submit('#brain-filters');
+  await waitUntil(() => (m.$('#brain-filters input[name="tag"]') as HTMLInputElement)?.value === 'tests');
   m.click(`[data-mid="${memory.id}"] [data-memory-action="paths"]`);
   await waitUntil(() => !!m.$('.cfmodal input')); (m.$('.cfmodal input') as HTMLInputElement).value = 'src/web/**'; m.click('.cfmodal .primary');
   await waitUntil(() => m.$(`[data-mid="${memory.id}"]`)?.textContent?.includes('src/web/**') === true);

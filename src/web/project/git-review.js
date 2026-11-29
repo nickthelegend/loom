@@ -7,15 +7,15 @@ var drafts = new Map(), opened = new Set(), forms = new Map();
 function draftHtml(text){ return '<label>Draft · edit and copy<textarea class="scmmsg" rows="12" aria-label="Git draft">' + esc(text) + '</textarea></label>'; }
 export function gitReviewHtml(pid, chat){
   var form = forms.get(pid + "/" + chat) || {};
-  return '<details class="scmcommit" id="gitreview"' + (opened.has(pid + "/" + chat) ? " open" : "") + '><summary>Git and review</summary>' +
-    '<label>Review checklist <select id="gittemplate">' + ["standard", "security", "release"].map(function(name){ return '<option' + (name === (form.gittemplate || "standard") ? " selected" : "") + '>' + esc(name) + "</option>"; }).join("") + '</select></label>' +
-    '<label>Reviewer <input id="gitreviewagent" value="' + esc(form.gitreviewagent || "") + '" placeholder="agent id"></label><button class="btn sm" id="gitstartreview">Start review</button>' +
+  return '<details class="scm-review" id="gitreview"' + (opened.has(pid + "/" + chat) ? " open" : "") + '><summary>Review</summary>' +
+    '<label>Review checklist <select id="gittemplate">' + ["standard", "security", "release"].map(function(name){ return '<option' + (name === (form.gittemplate || "standard") ? " selected" : "") + ' value="' + esc(name) + '">' + esc(name[0].toUpperCase() + name.slice(1)) + "</option>"; }).join("") + '</select></label>' +
+    '<label>Agent <input id="gitreviewagent" data-r4-agent value="' + esc(form.gitreviewagent || "") + '" placeholder="agent id"></label><button class="btn sm" id="gitstartreview">Start review</button>' +
     '<button class="btn sm" id="gitdescribe">Draft PR description</button>' +
     '<label>Merged branch <input id="gitchangelogbranch" value="' + esc(form.gitchangelogbranch || "") + '" placeholder="feature/my-change"></label>' +
     '<button class="btn sm" id="gitchangelog">Suggest CHANGELOG</button>' +
     '<label>Message model (Claude; empty uses template)<input id="gitmessagemodel" value="' + esc(form.gitmessagemodel || "") + '" placeholder="e.g. haiku"></label>' +
     '<button class="btn sm" id="gitsavemodel">Save message model</button>' +
-    '<div id="gitdraft">' + (drafts.has(pid + '/' + chat) ? draftHtml(drafts.get(pid + '/' + chat)) : '') + '</div></details>' + r4Html(pid, chat);
+    '<div id="gitdraft">' + (drafts.has(pid + '/' + chat) ? draftHtml(drafts.get(pid + '/' + chat)) : '') + '</div>' + r4Html(pid, chat, true) + '</details>';
 }
 
 export function bindGitReview(pid, chat){

@@ -31,7 +31,7 @@ export function petEnabled() {
  * @param {{ daemon: () => { base: string, adminToken: string } | null, openChat: (target: {project: string, chat: string|null} | null) => void, onToggle?: (on: boolean) => void }} deps
  */
 export function createPet(deps) {
-  let win = null, timer = null, lastBusyAt = Date.now(), lastSent = "";
+  let win = null, timer = null, lastBusyAt = Date.now(), lastSent = "", busy = false, nextPollAt = 0;
 
   function place() {
     const saved = readPrefs();
@@ -74,7 +74,7 @@ export function createPet(deps) {
   }
 
   async function poll() {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || busy || Date.now() < nextPollAt) return;
     const d = deps.daemon();
     if (!d) return;
     const get = async (p) => {
@@ -82,6 +82,8 @@ export function createPet(deps) {
       if (!r.ok) throw new Error(String(r.status));
       return r.json();
     };
+    busy = true;
+    nextPollAt = Date.now() + 7500;
     try {
       const { projects = [] } = await get("/api/projects");
       // events only for projects with something going on, or that just did
@@ -93,11 +95,12 @@ export function createPet(deps) {
       const s = petState(projects, events, Date.now(), lastBusyAt);
       if (s.mood === "work" || s.mood === "alert") { lastBusyAt = Date.now(); poll.lastLively = s.project; }
       else if (s.mood === "idle" || s.mood === "sleep") poll.lastLively = undefined;
+      nextPollAt = Date.now() + (["work", "alert"].includes(s.mood) ? POLL_MS : 7500);
       const msg = JSON.stringify(s);
       if (msg !== lastSent && win && !win.isDestroyed()) { lastSent = msg; win.webContents.send("pet:state", s); }
     } catch {
       /* the daemon is restarting; the pet keeps its last face */
-    }
+    } finally { busy = false; }
   }
 
   const fromPet = (e) => win && !win.isDestroyed() && e.sender === win.webContents;

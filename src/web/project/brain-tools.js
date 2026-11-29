@@ -4,22 +4,24 @@ import { esc } from '../format.js';
 import { askText,toast } from '../notifications.js';
 
 export function brainFiltersHtml(filters) {
-  return '<form id="brain-filters" class="brain-filters">' +
-    [['q','Search memories','search'],['tag','Tag','text'],['agent','Learned by agent','text'],['since','From date','date'],['until','Through date','date']].map(function(f){
+  return '<form id="brain-filters" class="brain-filters"><label>Search memories<input name="q" type="search" value="' + esc(filters.q || '') + '"></label><button class="btn sm">Search</button><details class="memory-filters"><summary>Filters</summary><div class="pickpop menupop">' +
+    [['tag','Tag','text'],['agent','Learned by agent','text'],['since','From date','date'],['until','Through date','date']].map(function(f){
       return '<label>' + esc(f[1]) + '<input name="' + esc(f[0]) + '" type="' + esc(f[2]) + '" value="' + esc(filters[f[0]] || '') + '"></label>';
-    }).join('') + '<label><input name="archived" type="checkbox"' + (filters.archived ? ' checked' : '') + '> Include archived</label><button class="btn sm">Search</button></form>';
+    }).join('') + '<label><input name="archived" type="checkbox"' + (filters.archived ? ' checked' : '') + '> Include archived</label></div></details></form>';
 }
 
 export function memoryToolsHtml(memory) {
   if (memory.source) return '<p class="bmmeta">Read-only source: ' + esc(memory.source.file) + ':' + esc(memory.source.line) + '</p>';
-  return '<div class="brain-actions">' + (memory.tags || []).map(function(tag){ return '<button class="btn xs ghost" data-tag="' + esc(tag) + '">#' + esc(tag) + '</button>'; }).join('') + (memory.pack ? '<span>Pack: ' + esc(memory.pack) + '</span>' : '') + (memory.paths && memory.paths.length ? '<span>Paths: ' + esc(memory.paths.join(', ')) + '</span>' : '') + (memory.stale ? '<span class="bbadge">Unused for 30 days</span>' : '') +
+  return '<div class="memory-metadata">' + (memory.tags || []).map(function(tag){ return '<span>#' + esc(tag) + '</span>'; }).join('') + (memory.pack ? '<span>Pack: ' + esc(memory.pack) + '</span>' : '') + (memory.paths && memory.paths.length ? '<span>Paths: ' + esc(memory.paths.join(', ')) + '</span>' : '') + (memory.stale ? '<span class="bbadge">Unused for 30 days</span>' : '') +
     '<span>' + esc(memory.scope.chat ? 'Chat: ' + memory.scope.chat : 'Project-wide') + '</span>' +
+    '</div><details class="memory-actions"><summary aria-label="Memory actions">⋯</summary><div class="brain-actions pickpop menupop">' +
     [['tags','Tags'],['paths','Paths'],['pin',memory.pinned ? 'Unpin' : 'Pin'],['priority','Priority: ' + (memory.priority || 0)],['scope','Scope'],['archive',memory.archived ? 'Restore' : 'Archive'],['history','History']].map(function(a){
       return '<button type="button" class="btn xs ghost" data-memory-action="' + esc(a[0]) + '" data-id="' + esc(memory.id) + '">' + esc(a[1]) + '</button>';
-    }).join('') + '</div>';
+    }).join('') + '</div></details>';
 }
 
 export function wireMemoryTools(el, view, memories, filters, refresh) {
+  el.querySelectorAll('.bmem[data-mid]').forEach(row => { const actions = row.querySelector('.memory-actions'); if (actions) row.querySelector('.bmrow').appendChild(actions); });
   var base = '/api/projects/' + encodeURIComponent(view.pid) + '/brain';
   var form = el.querySelector('#brain-filters');
   form.onsubmit = function(e){
@@ -71,14 +73,19 @@ export function wireMemoryTools(el, view, memories, filters, refresh) {
     };
   });
   el.querySelectorAll('[data-tag]').forEach(function(button){ button.onclick = function(){ filters.tag = button.dataset.tag; refresh(); }; });
-  var extras = document.createElement('div'); extras.className = 'brain-extras';
+  const existing = el.querySelector('[data-memory-tools]');
+  if (existing) { existing.refreshDuplicates(); return; }
+  var extras = document.createElement('div'); extras.dataset.memoryTools = '1'; extras.className = 'brain-extras';
   extras.innerHTML = '<div class="brain-actions"><button class="btn xs ghost" data-md>Export Markdown to repo</button><button class="btn xs ghost" data-url>Import Markdown URL</button><button class="btn xs ghost" data-why>Why was this injected?</button></div><div data-duplicates></div><div data-injections></div>';
   el.querySelector('.brain').appendChild(extras);
-  extras.querySelector('[data-md]').onclick = async function(){
+  var io = el.querySelector('[data-memory-io-menu]');
+  if (io) { io.appendChild(extras.querySelector('[data-md]')); io.appendChild(extras.querySelector('[data-url]')); }
+  extras.classList.add('devonly');
+  el.querySelector('[data-md]').onclick = async function(){
     var md = await askText('Export brain to Markdown', { value: 'docs/BRAIN.md', note: 'Choose a new file inside the repo. Existing files are preserved.' });
     if (md) mutate('/export', { md: md });
   };
-  extras.querySelector('[data-url]').onclick = async function(){
+  el.querySelector('[data-url]').onclick = async function(){
     var url = await askText('Import a public Markdown URL', { required: true });
     if (url) mutate('/import', { url: url });
   };
@@ -91,7 +98,7 @@ export function wireMemoryTools(el, view, memories, filters, refresh) {
       wireFeedback(extras.querySelector('[data-injections]'), base, refresh);
     }).catch(function(e){ toast(e.message); });
   };
-  api(base + '/duplicates').then(function(result){
+  extras.refreshDuplicates = () => api(base + '/duplicates').then(function(result){
     extras.querySelector('[data-duplicates]').innerHTML = result.duplicates.slice(0, 20).map(function(d, i){
       return '<div class="bconf"><strong>Possible duplicate · ' + esc(Math.round(d.similarity * 100)) + '% similar</strong><p>' + esc(d.a.text) + '</p><p>' + esc(d.b.text) + '</p><button class="btn xs" data-merge="' + esc(i) + '">Review merge</button></div>';
     }).join('');
@@ -101,4 +108,5 @@ export function wireMemoryTools(el, view, memories, filters, refresh) {
       if (text) mutate('/merge', { keep: d.a.id, other: d.b.id, text: text });
     }; });
   }).catch(function(e){ toast(e.message); });
+  extras.refreshDuplicates();
 }

@@ -833,9 +833,11 @@ describe("web app · Loom tools for a project (#404)", () => {
       click($(m, "#setupbtn"));
       await waitUntil(() => !!$(m, '.setnav [data-sec="preferences"]'));
       click($(m, '.setnav [data-sec="preferences"]'));
-      await waitUntil(() => !!$(m, '#projprefs [data-seg="loomtools"]'));
-      expect($(m, '#projprefs [data-seg="loomtools"] button.on')!.getAttribute("data-val")).toBe("off");
-      click($(m, '#projprefs [data-seg="loomtools"] [data-val="on"]'));
+      await waitUntil(() => !!$(m, '[data-project-preferences]'));
+      click($(m, '[data-project-preferences]'));
+      await waitUntil(() => !!$(m, '.psetmodal [data-seg="loomtools"]'));
+      expect($(m, '.psetmodal [data-seg="loomtools"] button.on')!.getAttribute("data-val")).toBe("off");
+      click($(m, '.psetmodal [data-seg="loomtools"] [data-val="on"]'));
       await waitUntil(async () => (await rest<{ loomTools?: boolean }>("GET", "/config")).loomTools === true);
       expect(m.errors.join("\n")).toBe("");
     } finally {

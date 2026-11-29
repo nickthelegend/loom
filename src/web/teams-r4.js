@@ -1,3 +1,4 @@
+import { undoableDelete, deletionPending, deleteGone } from './delete.js';
 import { dialog } from './workspace-r4/panels.js';
 import { api } from './connection.js';
 import { esc,mdToHtml } from './format.js';
@@ -105,17 +106,18 @@ export function registerTeamsR4(){
     if (key !== nextKey) { key = nextKey; annotations = []; lastLoad = 0; document.querySelectorAll('.r4-annotation').forEach(el => el.remove()); }
     if (!loading && Date.now() - lastLoad > 4000) {
       loading = true; lastLoad = Date.now();
-      api(base(pid) + '/annotations/' + encodeURIComponent(chat)).then(r => { if (key !== nextKey) return; annotations = r.annotations; document.querySelectorAll('.r4-annotation').forEach(el => { if (!el.querySelector('textarea')) el.remove(); }); render(); }).catch(() => {}).finally(() => { loading = false; });
+      api(base(pid) + '/annotations/' + encodeURIComponent(chat)).then(r => { if (key !== nextKey) return; annotations = r.annotations; document.querySelectorAll('.r4-annotation').forEach(el => { if (!el.querySelector('textarea') && !el.dataset.pendingDelete) el.remove(); }); render(); }).catch(() => {}).finally(() => { loading = false; });
     }
     render();
     function render(){
       annotations.forEach(a => {
+        if (deletionPending('annotation:' + pid + ':' + a.id)) return;
         if (document.querySelector('[data-annotation="' + a.id + '"]')) return;
         var target = a.messageId ? feed.querySelector('.msg[data-id="' + Number(a.messageId) + '"]') : feed;
         if (!target) target = feed;
         var wrap = document.createElement('div'); wrap.innerHTML = annotationHtml(a); var el = wrap.firstElementChild; target.appendChild(el);
         var route = base(pid) + '/annotations/' + encodeURIComponent(a.shareId) + '/' + encodeURIComponent(a.id);
-        el.querySelector('[data-remove]').onclick = async () => { try { await api(route, { method: 'DELETE' }); annotations = annotations.filter(x => x.id !== a.id); el.remove(); } catch (e) { toast(e.message); } };
+        el.querySelector('[data-remove]').onclick = () => { el.dataset.pendingDelete = '1'; el.hidden = true; undoableDelete('annotation:' + pid + ':' + a.id, 'Annotation removed', async () => { await deleteGone(api(route, { method: 'DELETE', keepalive: true })); annotations = annotations.filter(x => x.id !== a.id); }, () => { el.remove(); render(); lastLoad = 0; inject(); }); };
         el.querySelector('[data-reply]').onclick = () => {
           if (el.querySelector('textarea')) return;
           var input = document.createElement('textarea'); input.maxLength = 4000; input.setAttribute('aria-label', 'Reply to comment'); el.appendChild(input);

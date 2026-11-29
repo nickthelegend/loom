@@ -388,8 +388,10 @@ describe("web app · crew tab", () => {
     click($(m, "[data-crew-team='answer'][data-accept='true']"));
     await waitUntil(() => calls.some(call => call.action === "answer"));
     expect(calls.find(call => call.action === "answer")!.body).toMatchObject({ requestId: "request-1", accept: true, projectId });
-    await waitUntil(() => text(m, "[data-crew-team='answer']") === "Check delivery" && !($(m, "[data-crew-team='answer']") as HTMLButtonElement)?.disabled);
-    click($(m, "[data-crew-team='answer']")); await waitUntil(() => calls.filter(call => call.action === "answer").length === 2);
+    await waitUntil(() => !$(m, "[data-crew-team='answer']"));
+    expect($(m, "[data-crew-team='delivery']")).toBeNull();
+    expect(calls.filter(call => call.action === "answer")).toHaveLength(1);
+    expect(text(m, '#crew-team-panel')).toContain('accepted');
     await waitUntil(() => !($(m, "[data-crew-team='runner-control']") as HTMLButtonElement)?.disabled);
     click($(m, "[data-crew-team='runner-control'][data-control='approve']"));
     await waitUntil(() => calls.some(call => call.action === "runner-control"));

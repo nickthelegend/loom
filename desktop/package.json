@@ -35,6 +35,7 @@
       "shortcuts.js",
       "loom-app.js",
       "pages.js",
+      "window-lifecycle.js",
       "updater.js",
       "updater-mac.js",
       "preload.cjs",

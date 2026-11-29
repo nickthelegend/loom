@@ -4,7 +4,7 @@ import { agentGlyph,agentLabel } from '../agents.js';
 import { api } from '../connection.js';
 import { esc,hue,pageGone,rel } from '../format.js';
 import { ICONS,LOADER } from '../icons.js';
-import { toast } from '../notifications.js';
+import { askConfirm, toast } from '../notifications.js';
 import { permBadge } from '../permissions.js';
 import { openSettingsModal } from '../settings.js';
 import { state } from '../state.js';
@@ -175,7 +175,7 @@ export function createFleet(view) {
       return '<div class="frow' + (a.busy ? " busy" : "") + '" data-fagent="' + esc(a.id) + '">' +
         '<span class="fg">' + agentGlyph(a.kind, a.id) + "</span>" +
         '<span class="fn"><b>' + esc(lbl) + "</b>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</span>" +
-        '<span class="fs">' + (a.busy ? '<span class="fspin"></span>working' + (a.since ? " \u00b7 " + fleetSince(a.since) : "") : '<span class="fidle"></span>' + (a.asleep ? 'Asleep' : 'idle')) + "</span>" +
+        '<span class="fs">' + (a.busy ? '<span class="fspin"></span>working' + (a.since ? " \u00b7 " + fleetSince(a.since) : "") : '<span class="fidle"></span>' + (a.asleep ? 'asleep' : 'idle')) + "</span>" +
         '<span class="fa">' +
           (a.chat ? '<button class="fthr" type="button" data-fchat="' + esc(a.chat) + '" data-fpid="' + esc(info.id) + '" title="open this thread">' + ICONS.thread + "<span>" + esc(chatName) + "</span></button>" : "") +
           (last && last.line ? '<span class="fline">' + esc(last.line) + '<span class="ft">' + rel(last.ts) + "</span></span>" : (a.chat ? "" : '<span class="fline">no activity yet</span>')) +
@@ -245,9 +245,9 @@ export function createFleet(view) {
       };
       // D63: take a teammate's stuck goal — a small run here that makes its PR green
       Array.prototype.forEach.call(host.querySelectorAll("[data-tadopt]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var n = Number(b.getAttribute("data-tadopt")), owner = b.getAttribute("data-towner") || "a teammate";
-          if (!window.confirm("Adopt PR #" + n + "? Your agents will work on " + owner + "’s branch.")) return;
+          if (!await askConfirm("Adopt PR #" + n + "? Your agents will work on " + owner + "’s branch.")) return;
           b.disabled = true;
           api("/api/projects/" + view.pid + "/team/landing/adopt", { method: "POST", body: JSON.stringify({ pr: n }) }).then(function(j){
             toast("adopted PR #" + n + " — it goes back to " + owner + " when green");

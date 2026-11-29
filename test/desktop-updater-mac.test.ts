@@ -191,11 +191,12 @@ describe("what the person is told", () => {
 
   it("a download that failed its check is an error, not a file to open", async () => {
     shown.length = 0;
-    const opened: string[] = [];
+    const opened: string[] = []; let releases = 0;
     const r = await macAssist({
       version: "0.2.3",
       arch: "arm64",
       dialog: say([0, 0]),
+      openReleases: async () => { releases++; },
       mac: mac({
         downloadVerified: async () => {
           throw new Error("the download doesn't match the checksum this release publishes");
@@ -205,6 +206,7 @@ describe("what the person is told", () => {
     });
     expect(r).toMatchObject({ reason: "download-failed" });
     expect(opened).toEqual([]);
+    expect(releases).toBe(1);
     expect(String(shown[1]!.detail)).toContain("checksum");
   });
 });

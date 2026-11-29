@@ -1,3 +1,4 @@
+import { openR4Share } from '../teams-r4.js';
 import { gitReviewHtml, bindGitReview } from "./git-review.js";
 import { safeGit } from '../safety.js';
 import { brandMark,wireRoleEditors } from '../agents.js';
@@ -7,7 +8,7 @@ import { cdCommand,esc,highlight,hue } from '../format.js';
 import { ICONS,LOADER } from '../icons.js';
 import { openMenu,openScmMenu } from '../menus.js';
 import { copyText } from '../clipboard.js';
-import { toast } from '../notifications.js';
+import { askConfirm, toast } from '../notifications.js';
 import { state } from '../state.js';
 import { openTaskModal } from '../tasks.js';
 import { permBadge,permOf } from '../permissions.js';
@@ -335,7 +336,7 @@ export function createExplorer(view) {
         '<textarea id="gmsg" class="scmmsg" rows="1" placeholder="Message (\u2318\u21b5 to commit)">' + esc(scmDraft) + "</textarea>" +
         '<button class="scmgen" id="gitgen" type="button" title="Draft a message from the staged diff">' + ICONS.spark + " Generate</button>" +
         "</div>" +
-        '<div class="scmcommitrow">' +
+        '<button class="btn outline sm" type="button" data-share-changes>Share changes</button><div class="scmcommitrow">' +
         '<button class="btn primary scmcommitbtn" id="gcommitbtn"' + (staged.length ? "" : ' disabled title="stage a file (+) to commit it"') + '>Commit' + (staged.length ? " " + staged.length : "") + "</button>" +
         '<button class="btn primary scmsplit" id="gcommitmore" type="button" aria-label="more commit actions">' + ICONS.chevron + "</button>" +
         "</div></div>";
@@ -409,6 +410,7 @@ export function createExplorer(view) {
 
     /** Every control in the Source control view. */
     function wireGitRows(el){
+      var share = el.querySelector('[data-share-changes]'); if (share) share.onclick = function(){ openR4Share(view.pid, state.chat || 'main', 'changes'); };
       bindGitReview(view.pid, state.chat || "main");
       function act(path, body, said){
         return api("/api/projects/" + view.pid + "/git/" + path, { method: "POST", body: JSON.stringify(body) })
@@ -422,7 +424,7 @@ export function createExplorer(view) {
         b.onclick = function(ev){ ev.stopPropagation(); act("unstage", { paths: [b.getAttribute("data-unstage")] }); };
       });
       Array.prototype.forEach.call(el.querySelectorAll("[data-discard]"), function(b){
-        b.onclick = function(ev){
+        b.onclick = async function(ev){
           ev.stopPropagation();
           var f = b.getAttribute("data-discard");
           // The only control in Loom that destroys work, so it's the only one
@@ -432,7 +434,7 @@ export function createExplorer(view) {
           // receives a real newline inside a string literal, which is a syntax
           // error that takes the entire app down — not just this button.
           // (Writing the un-doubled form even in THIS comment broke it once.)
-          if (!confirm("Discard your changes to " + f + "?\n\nThis cannot be undone.")) return;
+          if (!await askConfirm("Discard your changes to " + f + "?\n\nThis cannot be undone.", { danger: true, ok: "Discard changes" })) return;
           var un = b.getAttribute("data-untracked") === "1";
           act("discard", un ? { untracked: [f] } : { paths: [f] }, "discarded " + f);
         };

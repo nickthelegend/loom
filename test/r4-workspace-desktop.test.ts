@@ -29,7 +29,7 @@ it('tray defaults preserve platform close behavior, persists opt-in and falls ba
     const dir = tmpDir('r4-tray'); let quit = () => {}, host = true, noWindows = false, quitCount = 0;
     const app = { getPath: () => dir, once: (_event: string, fn: () => void) => { quit = fn; }, quit: () => { quitCount++; } };
     const options = { app, platform, hostAvailable: async () => host, hasWindows: () => !noWindows,
-      Tray: class { setToolTip() {} on() {} destroy() {} }, Menu: {}, nativeImage: { createFromPath: () => ({ resize: () => ({}) }) }, icon: '', daemon: () => null, actions: {} };
+      Tray: class { setToolTip() {} setContextMenu() {} on() {} destroy() {} }, Menu: { buildFromTemplate: (items: unknown) => items }, nativeImage: { createFromPath: () => ({ resize: () => ({}) }) }, icon: '', daemon: () => null, actions: {} };
     const tray = createTray(options); await new Promise(resolve => setTimeout(resolve, 0));
     expect(tray.state().enabled).toBe(platform === 'darwin');
     await tray.setEnabled(true); expect(tray.state().enabled).toBe(true);

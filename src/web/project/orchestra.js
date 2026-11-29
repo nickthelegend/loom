@@ -1,4 +1,4 @@
-import { mountR4Orchestra, r4Options, r4Plan } from './orchestra-r4.js';
+import { mountR4Orchestra, r4Options } from './orchestra-r4.js';
 import { openSharing } from '../sharing.js';
 import { agentGlyph,agentLabel,agentSub,kindOf,labelOf } from '../agents.js';
 import { api } from '../connection.js';
@@ -591,11 +591,11 @@ export function createOrchestra(view) {
      * tells you nothing you didn't already know. It says what stays too: this
      * is the working tree, not your commits and not the conversation.
      */
-    function askRewind(id, btn){
+    async function askRewind(id, btn){
       if (!id) return;
       var known = (state.checkpoints || []).filter(function(c){ return c.id === id; })[0];
       var what = known ? '\u201c' + known.label + '\u201d' : "that checkpoint";
-      if (!window.confirm(
+      if (!await askConfirm(
         "Put the files back to " + what + "?\n\n" +
         "Anything written since is removed, and anything removed since comes back. " +
         "Your commits, your history and files git ignores are untouched \u2014 and the rewind itself " +
@@ -757,15 +757,21 @@ export function createOrchestra(view) {
       var list = '<div class="oruns"><div class="orunh">Runs</div>' + view.orch.runs.map(function(r){
         var s = r.held && !["completed", "failed", "aborted", "moved"].includes(r.status) ? ["Held", "warn"] : ORCH_RUN_ST[r.status] || ["", "off"];
         var done = (r.tasks || []).filter(function(t){ return t.status === "done"; }).length;
-        return '<div class="orun" data-run="' + esc(r.id) + '"' + (r.id === run.id ? ' data-current="true"' : "") + ">" +
+        return '<div class="orun" role="button" tabindex="0" data-run="' + esc(r.id) + '"' + (r.id === run.id ? ' data-current="true"' : "") + ">" +
           '<span class="org">' + esc(r.goal) + "</span>" +
           '<span class="orm"><span class="odot ' + s[1] + '"></span>' + esc(s[0]) + " \u00b7 " + done + "/" + (r.tasks || []).length +
           " \u00b7 " + rel(r.createdAt) + (r.landing ? " " + landPill(r.landing) : "") + "</span></div>";
       }).join("") + "</div>";
+      var savedPanel = el.querySelector('[data-r4panel]');
+      var focused = document.activeElement;
+      if (savedPanel) savedPanel.remove();
       el.innerHTML = '<div class="orchview">' + head + '<div class="ogrid">' + list +
         '<div class="odetail">' + orchDetail(run) + "</div></div></div>";
       wireOrchHead();
+      if (savedPanel && savedPanel.dataset.r4run === view.pid + '/' + run.id) el.querySelector('.odetail').appendChild(savedPanel);
+      var question = el.querySelector('.oask'); if (question) el.querySelector('.odetail').prepend(question);
       wireOrchDetail(el, run);
+      if (focused?.isConnected) focused.focus({ preventScroll: true });
     }
     /** A race's entrants side by side: how each did, what it changed, and the one to keep. */
     function raceBoard(run){
@@ -920,7 +926,6 @@ export function createOrchestra(view) {
         '<div class="oacts">' +
           '<button class="btn outline sm" id="ographcopy">Copy Mermaid</button><button class="btn outline sm" id="osaverecipe">Save recipe</button>' +
           (!terminal ? '<button class="btn outline sm" id="obudget">Budget: ' + esc(run.budgetUsd == null ? "no cap" : "$" + run.budgetUsd) + '</button>' : "") +
-          (run.planOnly && !run.planApprovedAt && tasks.length && run.status === "waiting_human" ? '<button class="btn primary sm" id="oapproveplan">Approve plan</button>' : "") +
           (run.chat && view.desktop ? '<button class="btn outline sm" id="othread">' + ICONS.thread + (run.race ? "Thread" : "Orchestrator thread") + "</button>" : "") +
           (!terminal ? '<button class="btn outline sm prdanger" id="oabort">' + ICONS.stop + "Abort</button>" : "") +
           (run.status === "aborted" && run.interrupted ? '<button class="btn primary sm" type="button" id="oresume" title="Loom stopped this run by restarting — carry it on: the tasks that were in flight pick up in the worktrees they left">' + ICONS.play + "Resume</button>" : "") +
@@ -928,7 +933,7 @@ export function createOrchestra(view) {
           // merged has nothing on its branch to bring over.
           (!run.race && terminal && !moved && !run.applied && (run.tasks || []).some(function(t){ return t.status === "done"; }) ? '<button class="btn primary sm" id="oapply">Apply to ' + esc(run.baseBranch || "your branch") + "</button>" : "") +
           (terminal && !moved ? '<button class="btn ghost sm" id="oclean" title="remove this run’s worktrees (the branch stays)">Clean up</button>' : "") +
-          (terminal ? '<button class="btn outline sm" type="button" id="oagain" title="put this goal back in the composer with the same lead, team and parallelism">' + ICONS.refresh + "Run again</button>" : "") +
+
           (canMove ? '<button class="btn outline sm" type="button" id="orunner" title="move it to your runner; it carries on there">' + ICONS.orchestra + "Continue on runner</button>" : "") +
         "</div>" + orchMovedHtml(run) + orchOutcome(run) + orchLandingHtml(run) + "</div>";
       if (run.status === "waiting_human") {
@@ -1088,10 +1093,10 @@ export function createOrchestra(view) {
 
     function wireOrchLanding(el, run){
       Array.prototype.forEach.call(el.querySelectorAll("[data-oland-act]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var act = b.getAttribute("data-oland-act"), l = run.landing || {};
           if (act === "land") {
-            if (l.state !== "green" && !window.confirm("PR #" + l.pr + " isn\u2019t green yet (" + ((LAND_ST[l.state] || [l.state])[0]) +
+            if (l.state !== "green" && !await askConfirm("PR #" + l.pr + " isn\u2019t green yet (" + ((LAND_ST[l.state] || [l.state])[0]) +
               "). Land it anyway? Loom brings in fresh main, runs the fast tests, pushes and merges once GitHub\u2019s required checks pass.")) return;
             landAct("land", { runId: run.id }, b, function(){ toast("landing PR #" + l.pr + "\u2026"); });
           } else if (act === "review") {
@@ -1107,7 +1112,7 @@ export function createOrchestra(view) {
     }
 
     function retryButton(run, t){
-      return !run.applied && run.status !== "moved" && (["failed", "cancelled", "needs_input", "conflict"].indexOf(t.status) >= 0 || t.stalledAt)
+      return !run.applied && !t.timedOutAt && run.status !== "moved" && (["failed", "cancelled", "needs_input", "conflict"].indexOf(t.status) >= 0 || t.stalledAt)
         ? '<button type="button" class="btn outline sm" data-oretry="' + esc(t.id) + '">' + esc(t.stalledAt ? "Stalled · reassign " + t.id : "Retry " + t.id + " on another agent/model") + '</button>' : "";
     }
 
@@ -1227,12 +1232,10 @@ export function createOrchestra(view) {
     }
 
     function wireOrchDetail(el, run){
-      mountR4Orchestra(el, run, view.pid, orchAction);
+      mountR4Orchestra(el, run, view.pid, orchAction, runAgain);
       var copy = el.querySelector("#ographcopy");
       if (copy) copy.onclick = function(){ api("/api/projects/" + view.pid + "/orchestra/" + encodeURIComponent(run.id) + "/graph")
         .then(function(j){ return navigator.clipboard.writeText(j.mermaid); }).then(function(){ toast("Mermaid copied"); }).catch(function(e){ toast(e.message); }); };
-      var approve = el.querySelector("#oapproveplan");
-      if (approve) approve.onclick = function(){ var plan = r4Plan(view.pid, run.id); orchAction(run, plan ? "approve" : "approve-plan", plan ? { plan: plan } : {}, approve); };
       var budget = el.querySelector("#obudget");
       if (budget) budget.onclick = function(){ askText("Run budget in USD", { required: true, ok: "Set budget" }).then(function(value){
         if (value) orchAction(run, "budget", { maxUsd: Number(value) }, budget);
@@ -1277,8 +1280,6 @@ export function createOrchestra(view) {
           });
         };
       });
-      var ag = document.getElementById("oagain");
-      if (ag) ag.onclick = function(){ runAgain(run); };
       var rs = document.getElementById("oresume");
       if (rs) rs.onclick = function(){
         rs.disabled = true; rs.textContent = "Resuming…";
@@ -1287,6 +1288,7 @@ export function createOrchestra(view) {
           .catch(function(err){ toast(err.message); rs.disabled = false; rs.textContent = "Resume"; });
       };
       Array.prototype.forEach.call(el.querySelectorAll("[data-run]"), function(row){
+        row.onkeydown = function(e){ if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
         row.onclick = function(){ view.orch.sel = row.getAttribute("data-run"); view.orch.pinned = true; drawOrch(); };
       });
       var th = el.querySelector("#othread"); if (th) th.onclick = function(){ openOrchChat(run.chat); };
@@ -1303,18 +1305,18 @@ export function createOrchestra(view) {
       var rdb = el.querySelector("#oredeliver"); if (rdb) rdb.onclick = function(){ redeliverOrch(run.id, rdb); };
       wireOrchLanding(el, run);
       var mvb = el.querySelector("#orunner");
-      if (mvb) mvb.onclick = function(){
+      if (mvb) mvb.onclick = async function(){
         var r = onlineRunners(view.pid, true)[0]; if (!r) return;
-        if (!window.confirm("Move this goal to " + runnerName(r) + "? Running tasks finish their turn (up to 2 min), then it continues there.")) return;
+        if (!await askConfirm("Move this goal to " + runnerName(r) + "? Running tasks finish their turn (up to 2 min), then it continues there.")) return;
         mvb.disabled = true;
         runnerAct(view.pid, "continue", { runId: run.id, runner: r.deviceId }).then(function(res){
           toast("moving to " + runnerName(r) + (res && res.jobId ? " \u2014 job " + res.jobId : "")); loadOrch();
         }).catch(function(err){ mvb.disabled = false; toast(err.message); });
       };
       Array.prototype.forEach.call(el.querySelectorAll("[data-omove]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var act = b.getAttribute("data-omove");
-          if (act === "bring-back" && !window.confirm("Bring this goal back here? The runner pauses it at a safe point and hands it over.")) return;
+          if (act === "bring-back" && !await askConfirm("Bring this goal back here? The runner pauses it at a safe point and hands it over.")) return;
           b.disabled = true;
           runnerAct(view.pid, act, { runId: run.id }).then(function(res){
             toast((act === "land" ? "the runner lands it" : "coming back") + (res && res.jobId ? " \u2014 job " + res.jobId : ""));
@@ -1322,7 +1324,7 @@ export function createOrchestra(view) {
         };
       });
       var cl = el.querySelector("#oclean");
-      if (cl) cl.onclick = function(){ orchAction(run, "cleanup", {}, cl, function(){ toast("worktrees removed"); }); };
+      if (cl) cl.onclick = async function(){ if (!await askConfirm('Remove this run’s worktrees? Uncommitted work in them will be lost. The branch stays.', { danger: true, ok: 'Remove worktrees' })) return; orchAction(run, "cleanup", {}, cl, function(){ toast("worktrees removed"); }); };
       // D32: the owner calls off a wait on a teammate's goal; the task starts
       // alongside it, and the team feed says so.
       Array.prototype.forEach.call(el.querySelectorAll("[data-ostopwait]"), function(b){

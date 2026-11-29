@@ -55,9 +55,9 @@ export function createBrain(view) {
           chips += '<button class="bkind bk-' + k + (view.brainKind === k ? " on" : "") + '" data-kind="' + k + '">' + k + ' <span class="kn">' + n + "</span></button>";
         });
         var head = '<div class="bhead">' + brainSwitchHtml() + '<div class="bkinds">' + chips + "</div>" +
-          '<div class="bio"><button type="button" class="btn xs ghost" id="bexport" title="download what this project knows, as JSON">' + ICONS.download + "Export</button>" +
+          '<details class="bio" data-memory-io><summary>Import / Export</summary><div class="pickpop menupop" data-memory-io-menu><button type="button" class="btn xs ghost" id="bexport" title="download what this project knows, as JSON">' + ICONS.download + "Export</button>" +
           '<button type="button" class="btn xs ghost" id="bimport" title="bring in a brain exported from Loom (duplicates are skipped)">' + ICONS.plus + "Import</button>" +
-          '<input type="file" id="bimportf" accept="application/json,.json,text/markdown,.md,.markdown,.mdown" hidden></div></div>' +
+          '<input type="file" id="bimportf" accept="application/json,.json,text/markdown,.md,.markdown,.mdown" hidden></div></details></div>' +
           '<div class="bsort"><span>Sort</span><button type="button" data-bsort="new" class="' + (state.brainSort !== "used" ? "on" : "") + '">Newest</button>' +
           '<button type="button" data-bsort="used" class="' + (state.brainSort === "used" ? "on" : "") + '" title="how often each memory reached an agent’s prompt">Most used</button>' +
           '<span class="bview devonly"><span>View</span><button type="button" data-bgv="list" class="' + (!state.brainGraph ? "on" : "") + '">List</button>' +
@@ -115,10 +115,23 @@ export function createBrain(view) {
             }).join("") + "</div>"
           : '<div class="bempty sm">No native ADE memory found (CLAUDE.md, AGENTS.md, .kiro/steering). Loom reads these but never writes to them.</div>';
 
-        el.innerHTML = '<div class="pane-inner brain">' + head + brainFiltersHtml(filters) + seed + '<div id="bconflicts"></div>' + list + src + "</div>";
+        var askPanel = el.querySelector('[data-brain-ask]');
+        if (askPanel) askPanel.remove();
+        var tools = el.querySelector('[data-brain-tools]'), inbox = el.querySelector('.brain > [data-brain-inbox]');
+        var extraTools = el.querySelector('[data-memory-tools]'), io = el.querySelector('[data-memory-io]');
+        var focused = document.activeElement;
+        if (extraTools) extraTools.remove(); if (io) io.remove();
+        if (tools) tools.remove(); if (inbox) inbox.remove();
+        el.innerHTML = '<div class="pane-inner brain">' + head + brainFiltersHtml(filters) + list + seed + '<div id="bconflicts"></div>' + '<details class="devonly"><summary>Imported sources</summary>' + src + '</details></div>';
+        if (askPanel) el.querySelector('.brain').appendChild(askPanel);
+        if (tools) el.querySelector('.brain').appendChild(tools);
+        if (extraTools) el.querySelector('.brain').appendChild(extraTools);
+        if (io) el.querySelector('[data-memory-io]').replaceWith(io);
+        if (inbox) el.querySelector('.brain').appendChild(inbox);
         wireBrainSwitch(el);
         wireMemoryTools(el, view, memories, filters, refreshBrain);
         mountBrainR4(el, view, refreshBrain);
+        if (focused?.isConnected) focused.focus({ preventScroll: true });
         if (state.brainGraph && devMode() && shown.length) view.drawMemGraph(document.getElementById("bgraph"), shown, usage);
         Array.prototype.forEach.call(el.querySelectorAll("[data-bgv]"), function(b){
           b.onclick = function(){ state.brainGraph = b.getAttribute("data-bgv") === "graph"; refreshBrain(); };

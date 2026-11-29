@@ -85,13 +85,13 @@ it("starts with options, previews and approves, copies Mermaid, saves and launch
   await client.orchestraAction(project, run.id, "reply", { text: '```loom\n{"actions":[{"type":"spawn","id":"ui-task","title":"<b>literal title</b>","agent":"execbot","prompt":"sleep\\u003a2000"}]}\n```' });
   await waitUntil(async () => (await client.orchestraRun(project, run.id)).run.tasks.length === 1);
   await m.ready('.tab[data-tab="orchestra"]'); m.click('.tab[data-tab="orchestra"]');
-  await m.ready("#oapproveplan");
+  await m.ready('[data-r4="approve"]');
   expect(m.$("#pane-orchestra")!.textContent).toContain("sleep:2000");
   expect(m.$(".ott b")).toBeNull();
   m.click("#ographcopy"); await waitUntil(() => m.copied().includes("flowchart TD"));
   m.answer("R3 UI recipe"); m.click("#osaverecipe");
   await waitUntil(async () => (await client.orchestraRecipes()).recipes.some(r => r.name === "R3 UI recipe"));
-  m.click("#oapproveplan");
+  m.click('[data-r4="approve"]');
   await waitUntil(async () => (await client.orchestraRun(project, run.id)).run.tasks[0]!.attempts === 1);
   await waitUntil(() => Boolean(m.$(".orch-events")));
   expect(m.$(".orch-events")!.textContent).toContain("started");

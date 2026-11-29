@@ -64,7 +64,8 @@ it("edits price overrides, monthly and alert settings in Models; sets a chat cap
     if (!m.$("#sclose")) m.click("#setupbtn");
     await waitUntil(() => !!m.$('[data-sec="models"]')); m.click('[data-sec="models"]');
     await waitUntil(() => !!m.$('[data-r4="prices-save"]') && !!m.$('[data-r4="budget-save"]'));
-    m.value('[data-r4="prices"]', '{"echo-a":{"in":2,"out":4,"cacheRead":0.5}}'); m.click('[data-r4="prices-save"]');
+    m.click('[data-r4="prices-add"]'); await waitUntil(() => !!m.$('[data-price-model]'));
+    m.value('[data-price-model]', 'echo-a'); m.value('[data-price="in"]', '2'); m.value('[data-price="out"]', '4'); m.value('[data-price="cacheRead"]', '0.5'); m.click('[data-r4="prices-save"]');
     await waitUntil(() => priceOverrides()["echo-a"]?.in === 2);
     m.value('[data-r4="month"]', "5"); m.value('[data-r4="alias"]', "cheap"); m.click('[data-channel="push"]'); m.click('[data-r4="budget-save"]');
     await waitUntil(() => costSettings(dir).monthlyUsd === 5);

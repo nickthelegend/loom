@@ -42,16 +42,19 @@ it("renders templates, previews escaped payload text, creates the command trigge
   await waitUntil(() => !!m.el(`.srow[data-id="${id}"]`));
   m.el(`.srow[data-id="${id}"]`).dispatchEvent(new m.dom.window.MouseEvent("contextmenu", { bubbles: true }));
   const trigger = [...m.dom.window.document.querySelectorAll("button")].find(b => b.textContent?.includes("Triggers…"))!;
-  trigger.click(); await waitUntil(() => !!m.el("#trtemplate"));
-  m.input("#trtemplate", "issue");
-  expect((m.el("#trkind") as HTMLInputElement).value).toBe("webhook");
-  m.input("#trpayload", JSON.stringify({ issue: { number: 42, title: '<img src=x onerror="bad()">', body: "fix" } }));
-  m.el("#trpreview").click(); await waitUntil(() => Boolean(m.el("#trpreviewout")?.textContent?.includes("<img")));
-  expect(m.el("#trpreviewout img")).toBeNull();
-  m.input("#trpayload", "bad JSON"); m.el("#trpreview").click(); expect(m.el("#trpreviewout").textContent).toContain("valid JSON");
-  (m.el("#trgithub") as HTMLInputElement).click(); m.el("#tradd").click();
+  trigger.click(); await waitUntil(() => !!m.el("#a4-template"));
+  m.input("#a4-kind", "webhook"); m.input("#a4-template", "issue");
+  expect((m.el("#a4-kind") as HTMLInputElement).value).toBe("webhook");
+  const title = [...m.dom.window.document.querySelectorAll('[data-sample-key]')].find(input => (input as HTMLInputElement).value === 'issue.title')!.closest('.cloudin')!;
+  const value = title.querySelector('[data-sample-value]') as HTMLInputElement; value.value = '<img src=x onerror="bad()">';
+  m.el("#a4-webhook-preview").click(); await waitUntil(() => Boolean(m.el("#a4-webhook-result")?.textContent?.includes("<img")));
+  expect(m.el("#a4-webhook-result img")).toBeNull();
+  const key = title.querySelector('[data-sample-key]') as HTMLInputElement; key.value = '__proto__.bad';
+  m.el("#a4-webhook-preview").click(); expect(m.el("#a4-webhook-result").textContent).toContain("Use a field path"); key.value = 'issue.title';
+  (m.el("#a4-github") as HTMLInputElement).click(); m.el("#a4-save").click();
   await waitUntil(async () => (await client.triggers(id)).triggers.some(t => t.githubCommand === true));
-  await waitUntil(() => !!m.el(".trsecret"));
+  await waitUntil(() => !!m.el("#a4-result button"));
+  expect(m.el("#a4-result button").textContent).toBe('Copy secret');
   expect(m.el("#trcalendar")).toBeTruthy(); expect(m.el("#trsubscribe")).toBeTruthy(); expect(m.errors).toEqual([]);
 });
 it("saves provider and SMTP settings, previews a digest, and shows bridge controls", async () => {

@@ -1,9 +1,10 @@
+import { undoableDelete, deletionPending } from '../delete.js';
 import { brandMark } from '../agents.js';
 import { api } from '../connection.js';
 import { renderDiffLines } from '../diff.js';
 import { esc } from '../format.js';
 import { ICONS,LOADER } from '../icons.js';
-import { askText,modalErr,toast } from '../notifications.js';
+import { askConfirm, askText,modalErr,toast } from '../notifications.js';
 import { state } from '../state.js';
 import { openBoardTaskModal,openTaskModal } from '../tasks.js';
 import { openMenu } from '../menus.js';
@@ -94,7 +95,7 @@ export function createBoard(view) {
       }
 
       var pins = boardPins();
-      var cards = (d.cards || []).slice();
+      var cards = (d.cards || []).filter(c => !deletionPending('card:' + view.pid + ':' + c.id));
       // a pin only moves a card; it never edits what the card reports
       cards.forEach(function(c){ c.shown = pins[c.id] || c.column; });
 
@@ -150,7 +151,7 @@ export function createBoard(view) {
         '<div class="bcr1"><span class="bdot" style="background:' + st[1] + '"></span>' +
           '<span class="st" style="color:' + st[1] + '">' + esc(st[0]) + "</span>" +
           '<span class="who">' + brandMark(c.kind) + esc(c.agent || "\u2014") + "</span></div>" +
-        '<div class="bct"' + (c.own ? ' data-edit="' + esc(c.id) + '" title="click to edit"' : "") + ">" +
+        '<div class="bct"' + (c.own ? ' role="button" tabindex="0" data-edit="' + esc(c.id) + '" title="click to edit"' : "") + ">" +
           esc(c.title) + "</div>" +
         (c.branch ? '<div class="bcbr">' + esc(c.branch) + "</div>" : "") +
         (c.crew ? '<button class="btn ghost xs" data-board-crew="' + esc(c.crew) + '">Crew ' + esc(c.crew) + ' · ' + esc(c.stage || 'planned') + (c.claimedBy ? ' · ' + esc(c.claimedBy) : '') + '</button>' : '') +
@@ -168,7 +169,7 @@ export function createBoard(view) {
           (c.own
             ? '<button class="bpin del" data-deltask="' + esc(c.id) + '" title="delete this card" aria-label="delete card">' + ICONS.x + "</button>"
             : pinned
-              ? '<span class="bpin" data-unpin="' + esc(c.id) + '" title="you moved this card \u2014 click to let its real state place it">pinned</span>'
+              ? '<button type="button" class="bpin" data-unpin="' + esc(c.id) + '" title="you moved this card \u2014 click to let its real state place it">Pinned</button>'
               : "") +
         "</div>" + acts + "</div>";
     }
@@ -260,6 +261,7 @@ export function createBoard(view) {
       });
       // retitle in place — it's your card
       Array.prototype.forEach.call(el.querySelectorAll("[data-edit]"), function(t){
+        t.onkeydown = function(e){ if(e.target === t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); t.click(); } };
         t.onclick = function(ev){
           ev.stopPropagation();
           if (t.querySelector("input")) return;
@@ -295,9 +297,8 @@ export function createBoard(view) {
         b.onclick = function(ev){
           ev.stopPropagation();
           var id = b.getAttribute("data-deltask");
-          api("/api/projects/" + view.pid + "/board/tasks/" + id.replace(/^task-/, ""), { method: "DELETE" })
-            .then(loadBoard)
-            .catch(function(err){ toast(err.message); });
+          var row = b.closest('.bcard'); if (row) row.hidden = true;
+          undoableDelete('card:' + view.pid + ':' + id, 'Card deleted', () => api('/api/projects/' + view.pid + '/board/tasks/' + id.replace(/^task-/, ''), { method: 'DELETE', keepalive: true }), loadBoard);
         };
       });
       // Start an issue — the same brief the Tasks tab used to draft, now here
@@ -543,18 +544,20 @@ export function createBoard(view) {
     function openPrReview(num, title){
       if (document.querySelector(".scrim")) return;
       var scrim = document.createElement("div"); scrim.className = "scrim";
-      scrim.innerHTML = '<div class="modal prmodal"><div class="modalhead">Review PR #' + num +
+      scrim.innerHTML = '<div class="modal prmodal" role="dialog" aria-modal="true" aria-label="Review pull request"><div class="modalhead">Review PR #' + num +
         '<button class="iconbtn" id="prx" aria-label="close">' + ICONS.x + "</button></div>" +
         '<div class="modalbody prbody" id="prbody">' + LOADER + "</div>" +
         '<div class="modalfoot prfoot" id="prfoot"></div></div>';
-      document.body.appendChild(scrim);
-      function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); }
+      var previousFocus = document.activeElement;
+      document.body.appendChild(scrim); scrim.querySelector("#prx").focus();
+      function close(){ scrim.remove(); previousFocus?.focus(); document.removeEventListener("keydown", onKey); }
       function onKey(e){ if (e.key === "Escape") { e.preventDefault(); close(); } }
       document.addEventListener("keydown", onKey);
       scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
-      document.getElementById("prx").onclick = close;
+      scrim.querySelector("#prx").onclick = close;
       api("/api/projects/" + view.pid + "/prs/" + num).then(function(r){
-        var bodyEl = document.getElementById("prbody");
+        if (!scrim.isConnected) return;
+        var bodyEl = scrim.querySelector("#prbody");
         if (!r.available) { bodyEl.innerHTML = '<div class="snote">' + esc(r.detail) + "</div>"; return; }
         var p = r.pr;
         var dec = p.reviewDecision ? " \u00b7 " + esc(p.reviewDecision.toLowerCase().replace(/_/g, " ")) : "";
@@ -569,15 +572,15 @@ export function createBoard(view) {
           : '<div class="snote">No diff to show.</div>';
         bodyEl.innerHTML = meta + diff +
           '<textarea class="prcomment" id="prcomment" spellcheck="false" placeholder="Comment (required to request changes or comment)"></textarea>';
-        var foot = document.getElementById("prfoot");
+        var foot = scrim.querySelector("#prfoot");
         foot.innerHTML = '<a class="btn ghost" href="' + esc(p.url) + '" target="_blank" rel="noreferrer">Open on GitHub</a><span class="spacer"></span>' +
           '<button class="btn outline" id="prcmt">Comment</button>' +
           '<button class="btn outline prdanger" id="prreq">Request changes</button>' +
           '<button class="btn primary" id="prapp">Approve</button>';
-        function review(action){
-          var body = (document.getElementById("prcomment").value || "").trim();
+        async function review(action){
+          var body = (scrim.querySelector("#prcomment").value || "").trim();
           if ((action === "request-changes" || action === "comment") && !body) return toast("add a comment first");
-          if (action === "approve" && !window.confirm("Approve PR #" + num + "? This posts an approval to GitHub under your gh identity.")) return;
+          if (action === "approve" && !await askConfirm("Approve PR #" + num + "? This posts an approval to GitHub under your gh identity.")) return;
           Array.prototype.forEach.call(foot.querySelectorAll("button"), function(x){ x.disabled = true; });
           api("/api/projects/" + view.pid + "/prs/" + num + "/review", { method: "POST", body: JSON.stringify({ action: action, body: body }) })
             .then(function(){
@@ -586,11 +589,12 @@ export function createBoard(view) {
             })
             .catch(function(err){ toast(err.message); Array.prototype.forEach.call(foot.querySelectorAll("button"), function(x){ x.disabled = false; }); });
         }
-        document.getElementById("prapp").onclick = function(){ review("approve"); };
-        document.getElementById("prreq").onclick = function(){ review("request-changes"); };
-        document.getElementById("prcmt").onclick = function(){ review("comment"); };
+        scrim.querySelector("#prapp").onclick = function(){ review("approve"); };
+        scrim.querySelector("#prreq").onclick = function(){ review("request-changes"); };
+        scrim.querySelector("#prcmt").onclick = function(){ review("comment"); };
       }).catch(function(err){
-        var bodyEl = document.getElementById("prbody"); if (bodyEl) bodyEl.innerHTML = '<div class="snote">' + esc(err.message) + "</div>";
+        if (!scrim.isConnected) return;
+        var bodyEl = scrim.querySelector("#prbody"); if (bodyEl) bodyEl.innerHTML = '<div class="snote">' + esc(err.message) + "</div>";
       });
     }
 

@@ -37,12 +37,13 @@ function mount() {
   });
   return { window: dom.window, errors, close() { closed = true; for (const socket of sockets) socket.close(); dom.window.close(); } };
 }
-it("switches a project tool, shows real call records and toggles hooks from Preferences", async () => {
+it("switches a project tool, shows real call records and toggles hooks from Project settings", async () => {
   const m = mount(), doc = m.window.document;
   const click = (selector: string) => (doc.querySelector(selector) as HTMLElement).click();
   try {
     await waitUntil(() => !!doc.querySelector("#setupbtn")); click("#setupbtn");
     await waitUntil(() => !!doc.querySelector('[data-sec="preferences"]')); click('[data-sec="preferences"]');
+    await waitUntil(() => !!doc.querySelector('[data-project-preferences]')); click('[data-project-preferences]');
     await waitUntil(() => !!doc.querySelector('[data-r4-tool="loom_costs"]'));
     click('[data-r4-tool="loom_costs"]');
     await waitUntil(async () => (await client.api<any>("GET", `/api/projects/${project}/r4/tools`)).disabledTools.includes("loom_costs"));
