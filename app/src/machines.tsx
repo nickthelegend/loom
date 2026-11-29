@@ -4,6 +4,7 @@
  * route, so any of them answers from any network. See machines-model.ts.
  */
 
+import { useActionMenu } from "./action-menu";
 import { useEffect, useState } from "react";
 import { Alert, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { forgetMachine, listMachines, pingDaemon, renamePairedMachine, switchMachine, type Creds } from "./api";
@@ -16,6 +17,7 @@ import { T, radii } from "./theme";
 type Live = { reachable: boolean; latencyMs?: number } | "checking";
 
 export function MachinesSection(props: { visible: boolean; onSwitch: (c: Creds | null) => void; onAdd: () => void }) {
+  const { showMenu, actionMenu } = useActionMenu();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, Live>>({});
@@ -49,9 +51,9 @@ export function MachinesSection(props: { visible: boolean; onSwitch: (c: Creds |
     props.onSwitch(c);
   };
   const more = (m: Machine) => {
-    Alert.alert(m.name, m.url.replace(/^\w+:\/\//, ""), [
+    showMenu(m.name, m.url.replace(/^\w+:\/\//, ""), [
       { text: "Rename", onPress: () => { setName(m.name); setRenaming(m); } },
-      { text: "Forget on this phone", style: "destructive", onPress: () => Alert.alert(`Forget ${m.name} on this phone?`, "You'll need to pair again.", [
+      { text: "Forget this computer", style: "destructive", onPress: () => Alert.alert(`Forget ${m.name} on this phone?`, "You'll need to pair again.", [
         { text: "Cancel", style: "cancel" },
         { text: "Forget computer", style: "destructive", onPress: () => void forgetWithUnregister(() => unregisterPhone(credsOf(m) as Creds), () => forgetMachine(m.id))
           .then(next => { void reload(); if (m.id === activeId) props.onSwitch(next); })
@@ -68,6 +70,7 @@ export function MachinesSection(props: { visible: boolean; onSwitch: (c: Creds |
           style={{ color: T.text, backgroundColor: T.raised, borderRadius: radii.input, padding: 12, marginBottom: 12 }} />
         <Btn primary label={saving ? "Saving…" : "Rename"} disabled={!name.trim() || saving} onPress={() => void rename()} />
       </Sheet>
+      {actionMenu}
       <SectionLabel text={machines.length > 1 ? `Computers · ${machines.length}` : "Computers"} />
       <Panel>
         {machines.map((m) => {

@@ -1,39 +1,45 @@
-import { swipeOpensActions, readChange } from "./model";
+import { swipeOpensActions, filterPhoneChats } from "./model";
 import { useEffect, useState } from "react";
-import { Modal, PanResponder, ScrollView, TouchableOpacity, View } from "react-native";
-import { api, getChats, kv, setChatFlags, type Chat, type Creds } from "../api";
+import { PanResponder, TextInput, TouchableOpacity, View } from "react-native";
+import { api, kv, type Chat as ApiChat, type Creds } from "../api";
+import { field } from "../components";
 import { haptic } from "../haptics";
 import { T } from "../theme";
-import { Button } from "./settings";
 import { Text } from "./preferences";
-type Level = "all" | "needs-you" | "none";
-function SwipeRow({ chat, open, menu }: { chat: Chat; open: () => void; menu: () => void }) {
+type Chat = ApiChat & { labels?: Array<{ name: string; color: string }> };
+function SwipeRow({ chat, unread, open, menu }: { chat: Chat; unread: boolean; open: () => void; menu: () => void }) {
   const pan = PanResponder.create({ onMoveShouldSetPanResponder: (_, g) => swipeOpensActions(g.dx, g.dy, 24), onPanResponderRelease: (_, g) => { if (swipeOpensActions(g.dx, g.dy)) { haptic.tap(); menu(); } } });
-  return <View {...pan.panHandlers}><TouchableOpacity onPress={open} onLongPress={menu} accessibilityRole="button" accessibilityHint="Swipe or long press for pin, read and notification actions" style={{ padding: 16, borderBottomWidth: 1, borderColor: T.line }}><Text style={{ color: T.text }}>{chat.pinned ? "📌 " : ""}{chat.title || chat.id}</Text></TouchableOpacity></View>;
+  return <View {...pan.panHandlers}><TouchableOpacity onPress={open} onLongPress={menu} accessibilityRole="button" accessibilityLabel={`${chat.title || chat.id}${unread ? ", unread" : ""}${chat.pinned ? ", pinned" : ""}`} accessibilityHint="Swipe or long press for chat actions" style={{ paddingVertical: 14, borderBottomWidth: 1, borderColor: T.line, gap: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{unread && <View accessible accessibilityLabel="Unread" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: T.thread }} />}<Text numberOfLines={1} style={{ color: T.text, flex: 1 }}>{chat.title || chat.id}</Text></View>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{[...(chat.pinned ? ["Pinned"] : []), ...(chat.labels ?? []).map(label => label.name)].map(label => <Text key={label} style={{ color: T.dim, backgroundColor: T.raised, paddingHorizontal: 6, borderRadius: 4 }}>{label}</Text>)}</View>
+  </TouchableOpacity></View>;
 }
-export function PhoneChats({ creds, project, onOpen, onSeen }: { onSeen?: (seen: Record<string, number>) => void; creds: Creds; project: string; onOpen: (chat: Chat) => void }) {
-  const [chats, setChats] = useState<Chat[]>([]), [selected, setSelected] = useState<Chat | null>(null), [level, setLevel] = useState<Level>("all"), [error, setError] = useState("");
-  const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null), [seen, setSeen] = useState<Record<string, number>>({});
-  const key = `loomSeen:${project}`;
-  const load = async () => { setChats((await getChats(creds, project)).chats.filter(c => !c.archived)); const value = JSON.parse(await kv.get(key) ?? "{}"); setSeen(value); onSeen?.(value); };
-  useEffect(() => { void load().catch(e => setError(String(e))); }, [creds, project]);
-  useEffect(() => { if (!undo) return; const timer = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(timer); }, [undo]);
-  const path = (chat: string) => `/api/projects/${project}/chats/${encodeURIComponent(chat)}/notification-level`;
-  const menu = async (chat: Chat) => { try { const r = await api<{ level: Level }>(creds, path(chat.id)); setLevel(r.level); setSelected(chat); } catch (e) { setError(String(e)); } };
-  const change = async (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>) => {
-    try { await apply(); haptic.success(); setSelected(null); await load(); setUndo({ label, run: async () => { await revert(); await load(); } }); } catch (e) { setError(String(e)); }
-  };
-  const notify = (chat: string, l: Level) => api(creds, path(chat), { method: "PUT", body: JSON.stringify({ level: l }) });
-  return <View style={{ flex: 1 }}><Text style={{ color: T.err }}>{error}</Text><ScrollView>
-    {[...chats].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).map(chat => <View key={chat.id}><SwipeRow chat={chat} open={() => onOpen(chat)} menu={() => void menu(chat)} />{(seen[chat.id] ?? chat.lastReplyId ?? 0) < (chat.lastReplyId ?? 0) && <Text style={{ color: T.thread, paddingLeft: 16 }}>Unread</Text>}</View>)}
-  </ScrollView>
-  {undo && <View accessibilityLiveRegion="polite" style={{ backgroundColor: T.raised, padding: 8 }}><Text style={{ color: T.text }}>{undo.label}</Text><Button title="Undo" onPress={() => { const item = undo; setUndo(null); void item.run().catch(e => setError(String(e))); }} /></View>}
-  <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}><View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0006" }}><ScrollView style={{ maxHeight: "80%", backgroundColor: T.panel }} contentContainerStyle={{ padding: 20 }}>
-    {selected && <><Text style={{ color: T.text }}>{selected.title}</Text>
-      <Button title={selected.pinned ? "Unpin" : "Pin"} onPress={() => { const c = selected; void change("Pin updated", () => setChatFlags(creds, project, c.id, { pinned: !c.pinned }), () => setChatFlags(creds, project, c.id, { pinned: !!c.pinned })); }} />
-      {[true, false].map(read => <Button key={String(read)} title={read ? "Mark read" : "Mark unread"} onPress={() => { const c = selected, before = { ...seen }; void change(read ? "Marked read" : "Marked unread", () => kv.set(key, JSON.stringify(readChange(seen, c, read))), () => kv.set(key, JSON.stringify(before))); }} />)}
-      <Text style={{ color: T.dim }}>Notifications for this chat on this device</Text>
-      {(["all", "needs-you", "none"] as const).map(l => <Button key={l} title={`${l === "all" ? "All" : l === "needs-you" ? "Only when it needs you" : "Mute (approvals still notify)"}${level === l ? " ✓" : ""}`} onPress={() => { const c = selected, previous = level; void change("Notifications updated", () => notify(c.id, l), () => notify(c.id, previous)); }} />)}
-    </>}<Button title="Cancel" onPress={() => setSelected(null)} />
-  </ScrollView></View></Modal></View>;
+export function PhoneChats({ creds, project, onOpen, onSeen, onMenu, seen: suppliedSeen, refreshKey = 0, cachedChats = [] }: { onSeen?: (seen: Record<string, number>) => void; creds: Creds; project: string; onOpen: (chat: Chat) => void; onMenu: (chat: Chat) => void; seen?: Record<string, number>; refreshKey?: number; cachedChats?: Chat[] }) {
+  const [chats, setChats] = useState<Chat[]>(cachedChats), [error, setError] = useState(""), [query, setQuery] = useState(""), [archived, setArchived] = useState(false), [seen, setSeen] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    void Promise.all([api<{ chats: Chat[] }>(creds, `/api/projects/${project}/chats?all=1`), kv.get(`loomSeen:${project}`)]).then(([r, raw]) => { if (!live) return; setChats(r.chats); let value = {}; try { value = JSON.parse(raw ?? "{}"); } catch {} setSeen(value); onSeen?.(value); setError(""); }).catch(() => { if (live) setError("Couldn't load chats. Check the connection and reopen the list."); });
+    return () => { live = false; };
+  }, [creds, project, refreshKey]);
+  const [messageMatches, setMessageMatches] = useState<string[]>([]), [searchError, setSearchError] = useState("");
+  useEffect(() => {
+    let live = true; setMessageMatches([]); setSearchError("");
+    if (!query.trim()) return;
+    const timer = setTimeout(() => {
+      void api<{ hits: Array<{ chat: string }> }>(creds, `/api/projects/${project}/chats/search?q=${encodeURIComponent(query.trim())}&archived=${archived ? "1" : "0"}`)
+        .then(r => { if (live) setMessageMatches(r.hits.map(hit => hit.chat)); })
+        .catch(() => { if (live) setSearchError("Couldn't search messages. Showing matching chat names and labels."); });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [creds, project, query, archived]);
+  const read = suppliedSeen ?? seen;
+  const shown = filterPhoneChats(chats, archived, query, messageMatches);
+  return <View style={{ gap: 8 }}>
+    <TextInput accessibilityLabel="Search chats, messages or labels" placeholder="Search chats, messages or labels" placeholderTextColor={T.faint} style={field} value={query} onChangeText={setQuery} />
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={archived ? "Show active chats" : "Show archived chats"} onPress={() => setArchived(v => !v)} style={{ paddingVertical: 12 }}><Text style={{ color: T.thread }}>{archived ? "Show active chats" : "Show archived chats"}</Text></TouchableOpacity>
+    {!!searchError && <Text accessibilityRole="alert" style={{ color: T.err }}>{searchError}</Text>}
+    {!!error && <Text accessibilityRole="alert" style={{ color: T.err }}>{error}</Text>}
+    {shown.map(chat => <SwipeRow key={chat.id} chat={chat} unread={(read[chat.id] ?? chat.lastReplyId ?? 0) < (chat.lastReplyId ?? 0)} open={() => onOpen(chat)} menu={() => onMenu(chat)} />)}
+    {!shown.length && !error && <Text style={{ color: T.dim }}>No chats found.</Text>}
+  </View>;
 }

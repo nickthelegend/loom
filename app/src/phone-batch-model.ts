@@ -39,7 +39,11 @@ export function cachedChatHits(events: Array<{ id: number; kind: string; chat?: 
 export interface PendingMessage { id: string; project: string; chat: string; text: string; agentId?: string; plan?: boolean; error?: string; attempts?: number }
 /** Serial writes and deliveries keep taps, reconnects and a slow disk from losing messages. */
 export class Outbox {
-  items: PendingMessage[] = [];
+  private snapshot: PendingMessage[] = [];
+  private listeners = new Set<() => void>();
+  get items(): PendingMessage[] { return this.snapshot; }
+  set items(value: PendingMessage[]) { this.snapshot = value; for (const listener of this.listeners) listener(); }
+  subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private tail: Promise<unknown> = Promise.resolve();
   private flushing: Promise<void> | null = null;
   inFlight: string | null = null;
@@ -61,6 +65,7 @@ export class Outbox {
     const next = this.items.filter(i => i.id !== id); await this.write(JSON.stringify(next)); this.items = next;
   }); }
   retry(id: string): Promise<void> { return this.serial(async () => {
+    if (this.inFlight === id) return;
     const next = this.items.map(i => {
       if (i.id !== id) return i;
       const { error, attempts, ...item } = i; return item;

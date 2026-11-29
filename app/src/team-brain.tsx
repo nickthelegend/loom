@@ -287,7 +287,7 @@ export function TeamBrainView(props: { creds: Creds; project: Project; onChanged
       try {
         take(await getTeamBrain(creds, project.id, { sync, history: true }), true);
       } catch (e) {
-        setErr(statusOf(e) === 404 ? "This daemon has no team brain yet. Update Loom on your computer." : errText(e));
+        setErr(statusOf(e) === 404 ? "Team brain is not available on this computer yet. Update Loom on your computer." : errText(e));
       }
     },
     [creds, project.id, take],
@@ -340,7 +340,7 @@ export function TeamBrainView(props: { creds: Creds; project: Project; onChanged
   } else if (!s.shared) {
     body = (
       <Empty
-        text={`${project.name} isn't shared with a team, so there's no team brain here. On your computer, in this repo: loom team share. Your own memories stay on this machine until you do.`}
+        text={`${project.name} isn't shared with a team, so there's no team brain here. On your computer, in this repo: loom team share. Your own memories stay on this computer until you do.`}
       />
     );
   } else {

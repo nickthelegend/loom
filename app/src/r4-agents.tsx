@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { UnifiedChatsContext } from "./r4-phone/project-rail";
+import { useContext, useEffect, useState } from "react";
 import { Text, TextInput, TouchableOpacity, View, ScrollView } from "react-native";
 import { api, type Creds, type Project, type LoomEvent } from "./api";
 import { Sheet } from "./observatory";
@@ -12,7 +13,8 @@ const button = (title: string, press: () => void, selected = false) => <Touchabl
 const field = (title: string, value: string, change: (s: string) => void, secret = false) => <View style={{ gap: 4 }}><Text style={{ color: T.dim }}>{title}</Text><TextInput accessibilityLabel={title} value={value} onChangeText={change} secureTextEntry={secret} autoCapitalize="none" autoCorrect={false} style={{ color: T.text, backgroundColor: T.raised, padding: 10, borderRadius: 8 }} /></View>;
 
 export function R4AgentSessions(props: { creds: Creds; project: Project; chat: string; unread?: number | null; events: LoomEvent[]; onChat: (id: string) => void; onChanged: () => void }) {
-  const [open, setOpen] = useState(false), [tab, setTab] = useState("chats"), [error, setError] = useState("");
+  const unifiedChats = useContext(UnifiedChatsContext);
+  const [open, setOpen] = useState(false), [tab, setTab] = useState(unifiedChats ? "settings" : "chats"), [error, setError] = useState("");
   const [chats, setChats] = useState<SessionChat[]>([]), [archived, setArchived] = useState(false), [label, setLabel] = useState(""), [query, setQuery] = useState("");
   const [messageMatches, setMessageMatches] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null), [labels, setLabels] = useState("");
@@ -55,15 +57,15 @@ export function R4AgentSessions(props: { creds: Creds; project: Project; chat: s
   const retry = retryNotice(props.events);
   return <View>
     <ScrollView horizontal contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
-      {button("Chats & agents", () => setOpen(true))}
-      {props.unread ? button("Unread · Catch me up", () => void catchup()) : null}
-      {needsContinue ? button("Needs you · Continue", () => void act(() => request(base + "/messages", "POST", { chat: props.chat, agentId: lastNeed.agentId, text: "Continue from where you stopped." }))) : null}
+      {button(unifiedChats ? "Agents" : "Chats & agents", () => setOpen(true))}
+      {!unifiedChats && props.unread ? button("Unread · Catch me up", () => void catchup()) : null}
+      {!unifiedChats && needsContinue ? button("Needs you · Continue", () => void act(() => request(base + "/messages", "POST", { chat: props.chat, agentId: lastNeed.agentId, text: "Continue from where you stopped." }))) : null}
     </ScrollView>
-    {retry ? <Text accessibilityLiveRegion="polite" style={{ color: T.dim, paddingHorizontal: 12 }}>{retry}</Text> : null}
+    {!unifiedChats && retry ? <Text accessibilityLiveRegion="polite" style={{ color: T.dim, paddingHorizontal: 12 }}>{retry}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={{ color: T.err, padding: 8 }}>{error}</Text> : null}
     <Sheet visible={open} onClose={() => setOpen(false)} title="Agents and sessions">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <View style={{ flexDirection: "row", gap: 8 }}>{["chats", "settings", "add agent"].map(t => <View key={t}>{button(t, () => setTab(t), tab === t)}</View>)}</View>
+        <View style={{ flexDirection: "row", gap: 8 }}>{(unifiedChats ? ["settings", "add agent"] : ["chats", "settings", "add agent"]).map(t => <View key={t}>{button(t, () => setTab(t), tab === t)}</View>)}</View>
         {busy ? <Text style={{ color: T.dim }}>Saving…</Text> : null}
         {tab === "chats" ? <>
           {button(archived ? "Archived" : "Active chats", () => setArchived(!archived))}

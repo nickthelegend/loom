@@ -6,7 +6,7 @@ import { HelpEntry, ExamplesCard } from "./r4-onboard";
  * required step is done, or when it was hidden on the computer.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
 import { getOnboarding, tryDemo, type Creds, type OnboardingStep } from "./api";
 import { TAP } from "./components";
@@ -34,11 +34,8 @@ export function GetStartedCard(props: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  // The board refreshes every few seconds; the checklist reads every project, so at most twice a minute.
-  const last = useRef(0);
+  // Only load on entry or an explicit pull to refresh.
   useEffect(() => {
-    if (Date.now() - last.current < 30_000 && steps) return;
-    last.current = Date.now();
     let gone = false;
     void getOnboarding(props.creds)
       .then((r) => { if (gone) return; setSteps(r.steps.filter((s) => !s.optional)); setHidden(r.dismissed); })

@@ -806,7 +806,7 @@ function RunView(props: {
       {run.status === "moved" ? (
         <Callout
           label={movedLabel(run) ?? "Moved"}
-          text={`This goal carries on ${run.movedTo?.where ? `on ${run.movedTo.where}` : "on another machine"}${run.movedTo?.at ? ` (moved ${ago(new Date(run.movedTo.at).toISOString())})` : ""}. This copy is read-only — watch it in the Runners tab.`}
+          text={`This goal carries on ${run.movedTo?.where ? `on ${run.movedTo.where}` : "on another computer"}${run.movedTo?.at ? ` (moved ${ago(new Date(run.movedTo.at).toISOString())})` : ""}. This copy is read-only — watch it in the Runners tab.`}
           tint={T.primary}
         />
       ) : run.moving ? (

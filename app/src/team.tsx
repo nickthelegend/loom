@@ -562,7 +562,7 @@ function OnYourComputer(props: { why: string; command: string }) {
 }
 
 const ADMIN_WHY =
-  "Team membership is this computer's identity on the hub, so Loom only changes it from the machine running the daemon, not from a paired phone.";
+  "Team membership is this computer's identity on the hub, so Loom only changes it on that computer.";
 
 /** Not on a team: paste an invite. On a phone the daemon usually says no, so say what to do instead. */
 function JoinCard(props: { creds: Creds; status: TeamStatus; onJoined: (t: TeamStatus) => void }) {

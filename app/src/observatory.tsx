@@ -31,6 +31,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   PanResponder,
   ScrollView,
   Text,
@@ -1541,7 +1543,7 @@ function Unread() {
       <Text style={{ color: T.text, fontSize: 13.5, lineHeight: 20 }}>
         Logs live in the telemetry store, and it isn&apos;t answering — so there is nothing to
         read. Unlike spans, logs have no local fallback. Bring your collector up on the
-        daemon&apos;s machine and this fills in.
+        computer and this fills in.
       </Text>
       <Text style={{ color: T.faint, fontSize: 10.5, fontFamily: T.mono, lineHeight: 17 }}>
         this is an unread run, not a quiet one — the fleet may have said plenty
@@ -1851,17 +1853,44 @@ function Scrubber(props: { count: number; index: number; onIndex: (i: number) =>
 // Sheets
 // ---------------------------------------------------------------------------
 
+/** Queue a presentation until its owning sheet has finished dismissing. */
+export function useSheetDismissal(close: () => void) {
+  const pending = useRef<(() => void) | null>(null);
+  return {
+    closeThen(action: () => void) { if (pending.current) return; pending.current = action; close(); },
+    onDismiss() { const action = pending.current; pending.current = null; action?.(); },
+  };
+}
+
 /** The bottom sheet every detail view in the app uses. */
 export function Sheet(props: {
   title: string;
+  fullScreen?: boolean;
+  onDismiss?: () => void;
   visible: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const [mounted, setMounted] = useState(props.visible);
+  const dismissed = useRef(false);
+  const finish = useRef(() => {});
+  finish.current = () => {
+    if (dismissed.current || props.visible) return;
+    dismissed.current = true; setMounted(false); props.onDismiss?.();
+  };
+  useEffect(() => {
+    if (props.visible) { dismissed.current = false; setMounted(true); return; }
+    // Android has no Modal.onDismiss. Wait past the native fade before presenting again.
+    if (mounted && Platform.OS !== "ios") {
+      const timer = setTimeout(() => finish.current(), 350);
+      return () => clearTimeout(timer);
+    }
+  }, [props.visible, mounted]);
+  if (!props.visible && !mounted) return null;
   return (
-    <Modal visible={props.visible} transparent animationType="fade" onRequestClose={props.onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }}>
+    <Modal visible={props.visible} transparent animationType="fade" onDismiss={() => finish.current()} onRequestClose={props.onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: props.fullScreen ? T.bg : "rgba(0,0,0,0.6)", justifyContent: "flex-end", paddingTop: props.fullScreen ? insets.top : 0 }}>
         <View
           style={{
             backgroundColor: T.bg,
@@ -1869,7 +1898,8 @@ export function Sheet(props: {
             borderTopRightRadius: 18,
             borderWidth: 1,
             borderColor: T.line,
-            maxHeight: "86%",
+            maxHeight: props.fullScreen ? "100%" : "86%",
+            flex: props.fullScreen ? 1 : undefined,
             paddingBottom: Math.max(28, insets.bottom + 12),
           }}
         >
@@ -1901,7 +1931,7 @@ export function Sheet(props: {
             {props.children}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

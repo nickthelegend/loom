@@ -15,13 +15,19 @@
     },
     "ios": {
       "bundleIdentifier": "tech.loompad.app",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
         },
-        "NSLocalNetworkUsageDescription": "Loom talks to the daemon on your own computer, over your tailnet or LAN."
+        "NSLocalNetworkUsageDescription": "Loom connects to your computer over your tailnet or local network.",
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       }
     },
     "android": {

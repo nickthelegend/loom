@@ -98,7 +98,7 @@ export function ToolsView(props: { creds: Creds; project: Project; onAgentsChang
 const ORIGIN_ORDER: SkillOrigin[] = ["project", "user", "plugin", "bundled"];
 const ORIGIN_LABEL: Record<SkillOrigin, string> = {
   project: "In this project",
-  user: "Your machine (~/.claude)",
+  user: "Your computer (~/.claude)",
   plugin: "From plugins",
   bundled: "Bundled with Loom",
 };
@@ -338,8 +338,8 @@ function InstallSkillSheet(props: {
       />
       <Text style={{ color: T.dim, fontSize: 12.5, lineHeight: 19 }}>
         {mode === "gitUrl"
-          ? "A git remote containing a SKILL.md. It is cloned into this project's skills/ directory on the machine running the daemon."
-          : "A path on the machine running the daemon — not on this phone. The folder must contain a SKILL.md."}
+          ? "A git remote containing a SKILL.md. It is cloned into this project's skills/ directory on your computer."
+          : "A path on your computer — not on this phone. The folder must contain a SKILL.md."}
       </Text>
       <TextInput
         style={{ ...field, fontSize: 14 }}
@@ -673,7 +673,7 @@ function InstallMcpSheet(props: {
 
       {e.command ? (
         <View style={{ gap: 5 }}>
-          <SectionLabel text="Runs on the daemon's machine" />
+          <SectionLabel text="Runs on your computer" />
           <Text style={{ color: T.dim, fontSize: 11.5, fontFamily: T.mono }} numberOfLines={2}>
             {e.command} {(e.args ?? []).join(" ")}
           </Text>
@@ -724,7 +724,7 @@ function InstallMcpSheet(props: {
         )}
       </TouchableOpacity>
       <Text style={{ color: T.faint, fontSize: 10.5, lineHeight: 16 }}>
-        The daemon probes the endpoint after saving, so the reachable/unreachable badge is measured — a server that
+        Loom checks the endpoint after saving, so the reachable/unreachable badge is measured — a server that
         fails its probe is still installed.
       </Text>
     </Sheet>
@@ -770,7 +770,7 @@ function AgentsPanel(props: { creds: Creds; project: Project; onChanged: () => v
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.md, gap: spacing.sm, paddingBottom: 40 }}>
       <Panel>
         <Text style={{ color: T.dim, fontSize: 12.5, lineHeight: 19 }}>
-          An agent that is off stays in the roster but is never spawned and can&apos;t hold the baton. The daemon
+          An agent that is off stays in the roster but is never spawned and can&apos;t hold the baton. Loom
           refuses to switch off whoever holds it or is mid-turn.
         </Text>
       </Panel>

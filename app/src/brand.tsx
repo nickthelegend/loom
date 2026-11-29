@@ -70,10 +70,10 @@ export function useConnRoute(): ConnRoute {
 }
 
 const ROUTE_LOOK: Record<ConnRoute, { label: string; color: string; hint: string }> = {
-  direct: { label: "Direct", color: T.ok, hint: "talking to the daemon over your network" },
+  direct: { label: "Direct", color: T.ok, hint: "talking to your computer over your network" },
   cloud: { label: "Loom Cloud", color: T.thread, hint: "through the encrypted relay" },
-  offline: { label: "Offline", color: T.err, hint: "the daemon isn't reachable" },
-  checking: { label: "Checking", color: T.faint, hint: "finding the daemon" },
+  offline: { label: "Offline", color: T.err, hint: "your computer isn't reachable" },
+  checking: { label: "Checking", color: T.faint, hint: "finding your computer" },
 };
 
 export function routeHint(route: ConnRoute): string {

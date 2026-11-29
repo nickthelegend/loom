@@ -170,7 +170,7 @@ export function WelcomeScreen(props: { onSignedIn: () => void; onSkip: () => voi
             One brain for all your{"\n"}coding agents
           </Text>
           <Text style={{ color: T.dim, fontSize: 14, lineHeight: 21, textAlign: "center", maxWidth: 320 }}>
-            Shared memory, one thread, and the baton in your pocket — for every agent on your machine.
+            Shared memory, one thread, and the baton in your pocket — for every agent on your computer.
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6, marginTop: 8, maxWidth: 330 }}>
             {AGENTS.map((a) => (

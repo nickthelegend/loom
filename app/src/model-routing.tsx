@@ -55,12 +55,12 @@ export function ModelRoutingSheet(props: { creds: Creds; projectId: string; agen
         {button("Save agent options", () => { try { void api(props.creds, agentPath, { method: "PUT", body: JSON.stringify(parseAgentRouting(args, props.agent?.kind === "model" ? fallbacks : "[]", agentEffort)) }).then(() => { setStatus("Agent options saved"); props.onChanged(); }).catch(fail); } catch (e) { fail(e as Error); } })}
       </>}
       {owner ? <>
-        {field("Machine aliases, daily caps and Monday notification (JSON)", settings, setSettings, true)}
+        {field("Computer aliases, daily caps and Monday notification (JSON)", settings, setSettings, true)}
         <Text style={{ color: T.dim }}>Caps reset at midnight UTC. mondayDigest enables the Monday desktop notification.</Text>
-        {button("Save machine settings", () => { try { const value = JSON.parse(settings); void api(props.creds, "/api/model-routing", { method: "PUT", body: JSON.stringify(value) }).then(() => setStatus("Model settings saved")).catch(fail); } catch (e) { fail(e as Error); } })}
+        {button("Save computer settings", () => { try { const value = JSON.parse(settings); void api(props.creds, "/api/model-routing", { method: "PUT", body: JSON.stringify(value) }).then(() => setStatus("Model settings saved")).catch(fail); } catch (e) { fail(e as Error); } })}
         {button("Probe model health", () => { void api<{ health: Array<{ model: string; latencyMs: number; lastError: string | null }> }>(props.creds, "/api/model-routing/health", { method: "POST" }).then(r => setHealth(r.health.map(h => `${h.model}: ${h.latencyMs} ms · ${h.lastError ?? "Available"}`).join("\n") || "No configured models")).catch(fail); })}
         <Text style={{ color: T.dim }}>{health}</Text>
-      </> : <Text style={{ color: T.dim }}>Machine aliases, caps and Monday notifications are managed by the machine owner in desktop Settings → Models.</Text>}
+      </> : <Text style={{ color: T.dim }}>Computer aliases, caps and Monday notifications are managed by the computer owner in desktop Settings → Models.</Text>}
       {button("Weekly scoreboard", () => { void api<{ text: string }>(props.creds, `/api/scoreboard?project=${encodeURIComponent(props.projectId)}&digest=1`).then(r => setStatus(r.text)).catch(fail); })}
       {button("Share scoreboard CSV", () => { void api<{ csv: string }>(props.creds, `/api/scoreboard?project=${encodeURIComponent(props.projectId)}&format=csv-json`).then(r => Share.share({ title: "Loom scoreboard CSV", message: r.csv })).catch(fail); })}
       <Text accessibilityLiveRegion="polite" style={{ color: T.dim, marginVertical: 10 }}>{status}</Text>

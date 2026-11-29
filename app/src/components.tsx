@@ -1,7 +1,8 @@
-import { Text } from "./r4-phone/preferences";
-import { diffLocations, type DiffLocation } from "./phone-batch-model";
 /** Shared UI atoms: event lines, diff viewer, buttons — quiet graphite. */
 
+import { useActionMenu } from "./action-menu";
+import { Text } from "./r4-phone/preferences";
+import { diffLocations, type DiffLocation } from "./phone-batch-model";
 import { MessagePressable, type ChatActions } from "./chat-composer";
 
 import { createContext, useContext, useState } from "react";
@@ -288,6 +289,7 @@ export function Segmented<K extends string>(props: {
  * near-white fill with dark text; everything else is a raised neutral key.
  */
 export function Btn(props: {
+  accessibilityLabel?: string;
   disabled?: boolean;
   label: string;
   onPress: () => void;
@@ -299,6 +301,7 @@ export function Btn(props: {
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityRole="button"
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityState={{ disabled: props.disabled }}
       activeOpacity={0.7}
       style={{
@@ -927,6 +930,7 @@ function ShieldCard(props: { e: LoomEvent }) {
 
 /** An agent going in circles (the desktop's loop card): stop it, nudge it, or hand its task on. */
 function LoopCard(props: { e: LoomEvent }) {
+  const { showMenu, actionMenu } = useActionMenu();
   const ctx = useContext(ThreadCtx);
   const [done, setDone] = useState<string | null>(null);
   const p = props.e.payload as Record<string, unknown>;
@@ -939,12 +943,13 @@ function LoopCard(props: { e: LoomEvent }) {
       .then((r) => setDone(r.done === "handed off" ? `handed to ${r.to}` : r.done))
       .catch((err: Error) => Alert.alert("Couldn't do that", err.message));
   };
-  const handOff = () => Alert.alert("Hand it to…", `${who}'s changes stay in the working tree; the next agent is told what it kept getting wrong.`,
-    [...others.slice(0, 4).map((a) => ({ text: a, onPress: () => act("handoff", a) })), { text: "Cancel", style: "cancel" as const }]);
+  const handOff = () => showMenu("Hand it to…", `${who}'s changes stay in the working tree; the next agent is told what it kept getting wrong.`,
+    [...others.map((a) => ({ text: a, onPress: () => act("handoff", a) })), { text: "Cancel", style: "cancel" as const }]);
   const what = p.loop === "repeating" ? `the same call, ${Number(p.count ?? 0)} times this turn` : `${Number(p.count ?? 0)} times this turn, failing each time`;
   return (
     <View style={{ marginLeft: 30, marginVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: T.line, borderLeftWidth: 3, borderLeftColor: T.warn,
       backgroundColor: T.panel, padding: 11, gap: 6 }}>
+      {actionMenu}
       <Text style={{ color: T.text, fontSize: 13, fontWeight: "600" }}>↻ {who} is going in circles{p.nudged ? " · nudged" : ""}</Text>
       <Text style={{ color: T.dim, fontSize: 12.5, lineHeight: 18 }}>
         <Text style={{ fontFamily: T.mono, color: T.text }}>{trunc(String(p.call ?? ""), 120)}</Text> — {what}{p.nudged ? ". Loom stopped it and asked it to step back." : "."}

@@ -7,6 +7,7 @@
  * already uses, and the clipboard module can hand over an image.
  */
 
+import { useActionMenu } from "./action-menu";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
 import { useRef, useState } from "react";
@@ -51,10 +52,11 @@ export function useAttachments(creds: Creds, projectId: string, onError: (msg: s
 
 /** The "+" beside the message box: take a photo, or paste a copied image. */
 export function AttachButton(props: { onAdd: (dataUrl: string, name: string) => void; onError: (msg: string) => void }) {
+  const { showMenu, actionMenu } = useActionMenu();
   const [camera, setCamera] = useState(false);
   const pick = async () => {
     const canPaste = await Clipboard.hasImageAsync().catch(() => false);
-    Alert.alert("Attach", undefined, [
+    showMenu("Attach", undefined, [
       { text: "Take a photo", onPress: () => setCamera(true) },
       ...(canPaste
         ? [{
@@ -74,6 +76,7 @@ export function AttachButton(props: { onAdd: (dataUrl: string, name: string) => 
         style={{ width: 34, height: 34, borderRadius: radii.key, borderWidth: 1, borderColor: T.line, backgroundColor: T.raised, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ color: T.dim, fontSize: 18, lineHeight: 20 }}>＋</Text>
       </TouchableOpacity>
+      {actionMenu}
       <CameraSheet visible={camera} onClose={() => setCamera(false)} onShot={(d) => { setCamera(false); props.onAdd(d, `photo-${Date.now()}.jpg`); }} onError={props.onError} />
     </>
   );

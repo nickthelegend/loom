@@ -347,7 +347,7 @@ export function TeamLandingView(props: {
       try {
         take(await getTeamLanding(creds, project.id, { poll }));
       } catch (e) {
-        setErr(statusOf(e) === 404 ? "This daemon doesn't land goals yet. Update Loom on your computer." : errText(e));
+        setErr(statusOf(e) === 404 ? "Landing is not available on this computer yet. Update Loom on your computer." : errText(e));
       }
     },
     [creds, project.id, take],

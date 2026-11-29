@@ -1,10 +1,24 @@
+/**
+ * The three screens: Pair, Board, Project — quiet graphite.
+ *
+ * The Project screen is a tab host. Its heavier tabs live in their own files —
+ * Observatory in observatory.tsx, Ask in ask.tsx, Skills/MCP/Agents in
+ * tools.tsx — so this file stays the navigation and the thread, which is what
+ * it is actually about.
+ */
+
+import { composerTarget, headerItems, threadChrome, nightShiftTasks, pendingLabel, visibleTabs, shouldRefetchComposer, pairInput, pairError, chatMenuItems } from "./shell-chrome-model";
+import { wideLayout, insertReply, readChange } from "./r4-phone/model";
+import { PhoneChats } from "./r4-phone/chats";
+import { useActionMenu } from "./action-menu";
 import { R4ProjectTools } from "./r4-onboard";
 import { R4CostMenu } from "./r4-cost";
 import { R4Inbox } from "./r4-review";
 import { R4ChatAnnotations } from "./r4-teams";
 import { ProjectNotesButton } from "./r4-workspace";
+import { retryNotice } from "./r4-agents-model";
 import { R4AgentSessions } from "./r4-agents";
-import { useProjectRail } from "./r4-phone/project-rail";
+import { useProjectRail, UnifiedChatsContext } from "./r4-phone/project-rail";
 import { QuickReplies } from "./r4-phone/quick-replies";
 import { ModelEstimateLine, ModelRoutingSheet } from "./model-routing";
 import { ProjectTools } from "./cli-tools";
@@ -17,15 +31,6 @@ import { ProjectSharing, TeammateMentions } from "./sharing";
 import { SafetyButton, withSecretRetry } from "./safety";
 import { useDaemonDraft, copyChat, TemplateForm, type ChatPresentation, type ChatActions } from "./chat-composer";
 import { firstUnread, variables } from "./chat-composer-model";
-/**
- * The three screens: Pair, Board, Project — quiet graphite.
- *
- * The Project screen is a tab host. Its heavier tabs live in their own files —
- * Observatory in observatory.tsx, Ask in ask.tsx, Skills/MCP/Agents in
- * tools.tsx — so this file stays the navigation and the thread, which is what
- * it is actually about.
- */
-
 import { ShellSearch } from "./shell-search";
 import { scopeOf } from "./cache-model";
 import { parseLocation } from "./shell-model";
@@ -35,6 +40,7 @@ import { INSTALL_URL, open as openLink } from "./links";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  useWindowDimensions,
   Alert,
   FlatList,
   KeyboardAvoidingView,
@@ -53,7 +59,7 @@ import {
 import { NewChatSheet } from "./new-chat";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
-import { api, claim, clearCreds, getActivity, getApprovals, getChats, getCheckpoints, getImportable, importChat, type ImportableChat, gitCommit, gitPush, gitStage, rewindTo, type Checkpoint, createChat, deleteChat, renameChat, setChatFlags, getEvents, getProject, getProjects, getTasks, getTree, handoff, interrupt, openLiveStream, pingDaemon, saveCreds, sendMessage, getQueue, queueEdit, queueClear, queuePause, queueRemove, type QueueView, cloudFromLink, type Approval, type Chat, type Creds, type DaemonReachability, type LoomEvent, type Project, type TaskItem, type TaskResult, type WorkingTree, kv, startShift, shareLive, steerMessage, getTeamRunners, moveChat, getBranches, createBranch, activateBranch, type BranchListing } from "./api";
+import { api, claim, clearCreds, getActivity, getApprovals, getChats, getCheckpoints, getImportable, importChat, type ImportableChat, gitCommit, gitPush, gitStage, rewindTo, type Checkpoint, createChat, deleteChat, renameChat, setChatFlags, getEvents, getProject, getProjects, getTasks, getTree, handoff, interrupt, openLiveStream, saveCreds, sendMessage, getQueue, queueEdit, queueClear, queuePause, queueRemove, type QueueView, cloudFromLink, type Approval, type Chat, type Creds, type LoomEvent, type Project, type TaskItem, type TaskResult, type WorkingTree, kv, startShift, shareLive, steerMessage, getTeamRunners, moveChat, getBranches, createBranch, activateBranch, type BranchListing } from "./api";
 import { Btn, DiffView, EventLine, LiveReplies, Sys, TaskRow, ThreadCtx, ago, field } from "./components";
 import { applyEvent, applyStream, mergeMissed, reconcileLive, seed, type LiveMap, type StreamFrame } from "./live-model";
 import { haptic } from "./haptics";
@@ -78,13 +84,12 @@ import { GetStartedCard } from "./get-started";
 import { TriggersView } from "./triggers";
 import { AutomationPanel } from "./r4-auto";
 import { notifyApproval } from "./push";
-import { ConnectionBadge, useConnRoute } from "./brand";
-import { describeLink, linkQuality, pushSample, sparkBars, type LinkSample } from "./link-model";
+import { ConnectionBadge } from "./brand";
 import { clearCache, loadProjects, loadThread, saveProjects, saveThread } from "./cache";
 import { savedAgo } from "./cache-model";
 import { OrchestraView } from "./orchestra";
 import { CrewView } from "./crew";
-import { ObservatoryView, Sheet } from "./observatory";
+import { ObservatoryView, Sheet, useSheetDismissal } from "./observatory";
 import { ToolsView } from "./tools";
 import { TeamBrainView, useBrainSummary } from "./team-brain";
 import { TeamLandingView, useLandingSummary } from "./team-landing";
@@ -154,20 +159,22 @@ export function PairScreen(props: { onPaired: (c: Creds) => void; /** pairing on
   const [token, setToken] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [pairing, setPairing] = useState(false);
+  const claiming = useRef(false);
   const [perm, requestPerm] = useCameraPermissions();
 
   // Pair from any raw string — a pasted deep link or a scanned QR both carry the
   // same `…/app#pair=…`, so the parse is identical.
   const pairFrom = async (raw: string) => {
+    if (claiming.current) return;
+    const input = pairInput(url, token, raw);
+    if (input.error) { setErr(input.error); return; }
+    claiming.current = true; setPairing(true);
     try {
       setErr(null);
-      const linkMatch = raw.match(/(https?:\/\/[^\s#]+)/);
-      const tokenMatch = raw.match(/pair=([A-Za-z0-9]+)/);
-      // Loom Cloud params ride the same fragment when the daemon has the relay on;
-      // with them, a phone on another network can still pair (and reconnect).
       const creds = await claim(
-        linkMatch ? linkMatch[1]! : url.trim(),
-        tokenMatch ? tokenMatch[1]! : token.trim(),
+        input.url!,
+        input.token!,
         cloudFromLink(raw),
       );
       // named for the computer it is (its hostname), so a second one reads apart from the first
@@ -175,8 +182,8 @@ export function PairScreen(props: { onPaired: (c: Creds) => void; /** pairing on
       await saveCreds(creds, name);
       props.onPaired(creds);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    }
+      setErr(pairError(e));
+    } finally { claiming.current = false; setPairing(false); }
   };
 
   const go = () => void pairFrom(`${url} ${token}`);
@@ -185,6 +192,7 @@ export function PairScreen(props: { onPaired: (c: Creds) => void; /** pairing on
   const typed = token.trim().length > 0 || url.trim().replace(/^https?:\/\/$/, "").length > 0;
 
   const startScan = async () => {
+    if (claiming.current) return;
     setErr(null);
     if (!perm?.granted) {
       const r = await requestPerm();
@@ -285,15 +293,16 @@ export function PairScreen(props: { onPaired: (c: Creds) => void; /** pairing on
         onSubmitEditing={go}
       />
       {err && <Text style={{ color: T.err, fontSize: 13, textAlign: "center" }}>{err}</Text>}
+      {pairing && <ActivityIndicator accessibilityLabel="Connecting to your computer" color={T.thread} />}
       {typed ? (
         <>
-          <Btn label="Connect" primary onPress={go} />
-          <Btn label="⚌  Scan QR code instead" onPress={startScan} />
+          <Btn disabled={pairing} label="Connect" primary onPress={go} />
+          <Btn disabled={pairing} label="Scan QR code instead" onPress={startScan} />
         </>
       ) : (
         <>
-          <Btn label="⚌  Scan QR code" primary onPress={startScan} />
-          <Btn label="Paste link from clipboard" onPress={() => void pairFromClipboard()} />
+          <Btn disabled={pairing} label="Scan QR code" primary onPress={startScan} />
+          <Btn disabled={pairing} label="Paste link from clipboard" onPress={() => void pairFromClipboard()} />
         </>
       )}
 
@@ -326,8 +335,8 @@ export function PairScreen(props: { onPaired: (c: Creds) => void; /** pairing on
             }}
           />
           <View style={{ position: "absolute", bottom: insets.bottom + 32, left: 24, right: 24, gap: 10 }}>
-            <Btn label="Paste link from clipboard" onPress={() => void pairFromClipboard()} />
-            <Btn label="Cancel" onPress={() => setScanning(false)} />
+            <Btn disabled={pairing} label="Paste link from clipboard" onPress={() => void pairFromClipboard()} />
+            <Btn disabled={pairing} label="Cancel" onPress={() => setScanning(false)} />
           </View>
         </View>
       </Modal>
@@ -456,6 +465,7 @@ function ProjectCard(props: { p: Project; onPress: () => void }) {
 export function BoardScreen(props: {
   creds: Creds;
   onOpen: (p: Project, chat?: { id: string; title: string }) => void;
+  /** @deprecated Computer removal lives in Settings → Computers. */
   onUnpair: () => void;
   /** Opens the Fleet screen: every agent in every open project. */
   onFleet: () => void;
@@ -464,17 +474,19 @@ export function BoardScreen(props: {
   initialApprovals?: boolean;
   onApprovalsOpened?: () => void;
   entryHint?: string;
+  headerActions?: React.ReactNode;
+  briefCard?: React.ReactNode;
+  needsYou?: React.ReactNode;
+  running?: React.ReactNode;
+  onNeedsYou?: () => void;
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  // bumps on every refresh so Get started re-reads what's done (#403)
+  // Pull to refresh reloads onboarding; background polling does not.
   const [startKey, setStartKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [daemon, setDaemon] = useState<DaemonReachability | null>(null);
-  // The last two minutes of health pings: how the link has been, not just now.
-  const [link, setLink] = useState<LinkSample[]>([]);
-  const route = useConnRoute();
+
   // When the list on screen is the phone's saved copy, this is when it was saved.
   const [cachedAt, setCachedAt] = useState<number | null>(null);
   const gotLive = useRef(false);
@@ -486,14 +498,11 @@ export function BoardScreen(props: {
     });
   }, [props.creds.url]);
   // Pending approvals across every open project (from /api/activity); null = unknown.
-  const [approvals, setApprovals] = useState<number | null>(null);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   useEffect(() => { if (props.initialApprovals) { setApprovalsOpen(true); props.onApprovalsOpened?.(); } }, [props.initialApprovals]);
   const lastApprovals = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
-    setStartKey((k) => k + 1);
-    const probe = pingDaemon(props.creds);
     // an older daemon has no /api/activity: the banner just never shows
     void getActivity(props.creds)
       .then((a) => {
@@ -502,7 +511,6 @@ export function BoardScreen(props: {
           notifyApproval({ agent: "An agent", tool: "a tool" });
         }
         lastApprovals.current = n;
-        setApprovals(n);
       })
       .catch(() => {});
     try {
@@ -514,20 +522,15 @@ export function BoardScreen(props: {
       void saveProjects(props.creds.url, fresh);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      const next = await probe;
-      setDaemon((current) => ({ ...next, name: next.name ?? current?.name }));
-      setLink((w) => pushSample(w, next.reachable ? (next.latencyMs ?? 0) : null));
     }
   }, [props.creds]);
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(refresh, 5000);
+    const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [refresh]);
 
-  const host = props.creds.url.replace(/^https?:\/\//, "");
   const agentCount = projects.reduce(
     (n, p) => n + p.agents.filter((a) => a.tier === "adapter").length,
     0,
@@ -538,9 +541,6 @@ export function BoardScreen(props: {
     projects.find(
       (p) => p.needsInput || (p.route && (p.route.status === "running" || p.route.status === "waiting_human")),
     ) ?? null;
-  const daemonName = daemon?.name ?? "Loom daemon";
-  const daemonReachability = daemon?.reachable ? `${daemon.latencyMs ?? 0} ms` : daemon ? "unreachable" : "checking…";
-  const daemonDot = daemon?.reachable ? T.ok : daemon ? T.err : T.faint;
 
   return (
     <View style={{ flex: 1 }}>
@@ -580,7 +580,7 @@ export function BoardScreen(props: {
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: working ? T.ok : T.faint }} />
           <Text style={{ color: T.text, fontSize: 12, fontWeight: "500" }}>Fleet</Text>
         </TouchableOpacity>
-        <Btn small label="unpair" onPress={props.onUnpair} />
+        {props.headerActions}
         {props.accountButton}
       </View>
 
@@ -592,6 +592,7 @@ export function BoardScreen(props: {
             refreshing={refreshing}
             onRefresh={async () => {
               setRefreshing(true);
+              setStartKey(k => k + 1);
               await refresh();
               setRefreshing(false);
             }}
@@ -603,6 +604,10 @@ export function BoardScreen(props: {
           Welcome back
         </Text>
 
+        {props.briefCard}
+        {props.needsYou}
+        {props.running}
+        <R4Inbox creds={props.creds} />
         <ShellSearch creds={props.creds} onOpen={props.onOpen} />
 
         {/* stat tiles — real Loom metrics */}
@@ -613,59 +618,8 @@ export function BoardScreen(props: {
         </View>
 
         {props.entryHint ? <Text style={{ color: T.thread, padding: 12 }}>{props.entryHint}</Text> : null}
-        <ApprovalBanner count={approvals ?? 0} onPress={() => setApprovalsOpen(true)} />
 
         {err && <Sys color={T.err} text={cachedAt ? `${err} Showing this phone's copy, ${savedAgo(cachedAt)}.` : err} />}
-
-        {/* the machine you're paired to — Orca calls this Desktops */}
-        <View>
-          <SectionLabel text="Desktops" />
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              backgroundColor: T.panel,
-              borderColor: T.line,
-              borderWidth: 1,
-              borderRadius: radii.card,
-              paddingVertical: 12,
-              paddingHorizontal: 14,
-            }}
-          >
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 11,
-                backgroundColor: T.raised,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <View style={{ width: 18, height: 12, borderWidth: 1.5, borderColor: T.thread, borderRadius: 2 }} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: T.text, fontWeight: "600", fontSize: 15 }}>{daemonName}</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3 }}>
-                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: daemonDot }} />
-                <Text style={{ color: T.dim, fontSize: 12, fontFamily: T.mono }} numberOfLines={1}>
-                  {daemonReachability} · {host} · {projects.length} project{projects.length === 1 ? "" : "s"}
-                  {working ? ` · ${working} active` : ""}
-                </Text>
-              </View>
-              <LinkStrip samples={link} via={route === "cloud" ? "Loom Cloud" : route === "direct" ? "direct" : ""} />
-            </View>
-          </View>
-        </View>
-
-        {/* resume — the project currently needing you or running */}
-        {active && (
-          <View>
-            <SectionLabel text="Resume" />
-            <ProjectCard p={active} onPress={() => props.onOpen(active)} />
-          </View>
-        )}
 
         {/* Tasks — opens the board, which reads real issues and PRs from gh.
             No count is shown on purpose: the board fetches them per project when
@@ -678,7 +632,7 @@ export function BoardScreen(props: {
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Open the board: issues and pull requests"
-              onPress={() => props.onOpen(active ?? projects[0]!)}
+              onPress={() => { const p = active ?? projects[0]!; void kv.set("loom.location." + scopeOf(props.creds.url), JSON.stringify({ project: p.id, chat: "main", tab: "tasks" })).then(() => props.onOpen(p)).catch(() => setErr("Couldn’t open Tasks. Try again.")); }}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -737,7 +691,6 @@ export function BoardScreen(props: {
           }}
         />
 
-        <R4Inbox creds={props.creds} />
         {/* projects — and + Project, which starts or clones one on the computer (#371) */}
         <View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -766,50 +719,6 @@ export function BoardScreen(props: {
           </View>
         </View>
 
-        {/* quick actions */}
-        <View>
-          <SectionLabel text="Quick actions" />
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              disabled={!projects.length}
-              onPress={() => props.onOpen(active ?? projects[0]!)}
-              style={{
-                flex: 1,
-                backgroundColor: T.panel,
-                borderColor: T.line,
-                borderWidth: 1,
-                borderRadius: 12,
-                paddingVertical: 14,
-                alignItems: "center",
-                opacity: projects.length ? 1 : 0.45,
-              }}
-            >
-              <Text style={{ color: T.text, fontWeight: "600", fontSize: 14 }}>New task</Text>
-              <Text style={{ color: T.faint, fontSize: 11, marginTop: 2 }}>message an agent</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={async () => {
-                setRefreshing(true);
-                await refresh();
-                setRefreshing(false);
-              }}
-              style={{
-                flex: 1,
-                backgroundColor: T.panel,
-                borderColor: T.line,
-                borderWidth: 1,
-                borderRadius: 12,
-                paddingVertical: 14,
-                alignItems: "center",
-              }}
-            >
-              <Text style={{ color: T.text, fontWeight: "600", fontSize: 14 }}>Refresh</Text>
-              <Text style={{ color: T.faint, fontSize: 11, marginTop: 2 }}>reload the board</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
       </ScrollView>
 
       <NewProjectSheet
@@ -848,28 +757,22 @@ type Tab = "sharing" | "terminal" | "files" | "thread" | "orchestra" | "crew" | 
  * short for the same reason — "Observatory" is already the longest thing that
  * can sit here without pushing everything else off the edge.
  */
-const TABS: ReadonlyArray<{ key: Tab; label: string; accent?: string }> = [
-  { key: "thread", label: "Thread" },
-  { key: "sharing", label: "Sharing" },
-  { key: "orchestra", label: "Orchestra", accent: T.thread },
-  { key: "crew", label: "Crew", accent: T.shuttle },
-  { key: "observatory", label: "Observatory", accent: T.primary },
-  { key: "ask", label: "Ask", accent: T.primary },
-  // the project's own memory, shared or not (the desktop's Memory tab)
-  { key: "memory", label: "Memory", accent: T.ok },
-  // only while the repo is shared with a team (see visibleTabs below)
-  { key: "brain", label: "Team brain", accent: T.ok },
-  // Phase 4: goal PRs on their way to main; shown with a team or once there are any
-  { key: "landing", label: "Landing", accent: T.warn },
-  // Phase 5: goals on always-on runners, and deploys; shown with a team or once there are runners
-  { key: "runners", label: "Runners", accent: T.primary },
-  // schedules and webhooks: run one now, pause or resume (#361)
-  { key: "triggers", label: "Triggers", accent: T.warn },
+const TABS: ReadonlyArray<{ key: Tab; label: string; accent?: keyof typeof T }> = [
+  { key: "thread", label: "Thread", accent: "thread" },
+  { key: "orchestra", label: "Orchestra", accent: "thread" },
+  { key: "crew", label: "Crew", accent: "shuttle" },
   { key: "tasks", label: "Tasks" },
   { key: "changes", label: "Changes" },
-  // the project's shell and its files, from the phone (#380)
   { key: "files", label: "Files" },
   { key: "terminal", label: "Terminal" },
+  { key: "observatory", label: "Observatory", accent: "primary" },
+  { key: "ask", label: "Ask", accent: "primary" },
+  { key: "memory", label: "Memory", accent: "ok" },
+  { key: "brain", label: "Team brain", accent: "ok" },
+  { key: "landing", label: "Landing", accent: "warn" },
+  { key: "runners", label: "Runners", accent: "primary" },
+  { key: "triggers", label: "Triggers", accent: "warn" },
+  { key: "sharing", label: "Sharing" },
   { key: "tools", label: "Tools" },
 ];
 
@@ -877,6 +780,8 @@ export function ProjectScreen(props: {
   creds: Creds;
   project: Project;
   onBack: () => void;
+  hideTabs?: boolean;
+  hideChats?: boolean;
   /** Open on this thread instead of main — the Fleet screen's rows point at one. */
   initialChat?: { id: string; title: string };
   /** Open on this tab (a tapped push notification: its goal's Orchestra tab). */
@@ -889,6 +794,11 @@ export function ProjectScreen(props: {
   initialRunId?: string;
 }) {
   const { creds } = props;
+  const { width, height } = useWindowDimensions();
+  const { showMenu, actionMenu } = useActionMenu();
+  const [overflow, setOverflow] = useState(false), [moreTabs, setMoreTabs] = useState(false), [chatList, setChatList] = useState(false), [composerOptions, setComposerOptions] = useState(false);
+  const [focused, setFocused] = useState(false), [inputHeight, setInputHeight] = useState(40);
+  const [chatRevision, setChatRevision] = useState(0);
   const [project, setProject] = useState(props.project);
   const [tab, setTab] = useState<Tab>(props.initialTab ?? "thread");
   const [crewFocus, setCrewFocus] = useState(props.initialCrewId);
@@ -916,6 +826,9 @@ export function ProjectScreen(props: {
   }, [locationReady, creds.url, project.id, chatId, tab]);
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatMenu, setChatMenu] = useState<Chat | null>(null);
+  const [chatUndo, setChatUndo] = useState<{ label: string; run: () => Promise<unknown> | void } | null>(null);
+  useEffect(() => { if (!chatUndo) return; const timer = setTimeout(() => setChatUndo(null), 8000); return () => clearTimeout(timer); }, [chatUndo]);
+  const offerUndo = (label: string, run: () => Promise<unknown> | void) => setChatUndo({ label, run });
   const [importing, setImporting] = useState(false);
   const [groupOpen, setGroupOpen] = useState<{ g: NonNullable<Chat["group"]>; chats: Chat[] } | null>(null);
   const attach = useAttachments(creds, project.id, (msg) => setErr(msg));
@@ -926,7 +839,7 @@ export function ProjectScreen(props: {
       await fn();
       setChatMenu(null);
       if (gone && gone === chatId) setChatId("main");
-      reloadChats();
+      reloadChats(); setChatRevision(n => n + 1);
     } catch (e) {
       setChatMenu(null);
       setErr(e instanceof Error ? e.message : String(e));
@@ -934,7 +847,7 @@ export function ProjectScreen(props: {
   };
   // New chat asks who answers and on which model (new-chat.tsx), then opens it
   const [newChatOpen, setNewChatOpen] = useState(props.initialAction === "new-chat");
-  const newChat = () => setNewChatOpen(true);
+  const newChat = () => { setChatList(false); setNewChatOpen(true); };
   const chatCreated = (chat: Chat) => {
     setNewChatOpen(false);
     setChats((cs) => [...cs.filter((c) => c.id !== chat.id), chat]);
@@ -1021,12 +934,12 @@ export function ProjectScreen(props: {
   );
   const { text, setText, error: draftError } = useDaemonDraft(creds, project.id, chatId);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [catchup, setCatchup] = useState<string | null>(null), [catchingUp, setCatchingUp] = useState(false);
   const [offlineQueue, setOfflineQueue] = useState<PendingMessage[]>([]);
   useEffect(() => {
-    let live = true;
-    const update = () => void outbox(creds).then(q => { if (live) setOfflineQueue([...q.items]); }).catch(() => {});
-    update(); const timer = setInterval(update, 1000);
-    return () => { live = false; clearInterval(timer); };
+    let live = true, unsubscribe: (() => void) | undefined;
+    void outbox(creds).then(q => { if (!live) return; const update = () => setOfflineQueue([...q.items]); unsubscribe = q.subscribe(update); update(); }).catch(() => {});
+    return () => { live = false; unsubscribe?.(); };
   }, [creds]);
   const askLine = (line: DiffLocation) => { setText(t => (t ? t + "\n\n" : "") + lineQuestion(line)); setTab("thread"); };
 
@@ -1051,12 +964,15 @@ export function ProjectScreen(props: {
     api<{ pins: LoomEvent[] }>(creds, composerBase + "/pins"),
     api<ChatPresentation>(creds, composerBase + "/presentation"),
   ]).then(([p, t]) => { if (activeComposer.current === composerBase) { setPins(p.pins); setPresentation(t); } });
+  const composerEvent = [...events].reverse().find(shouldRefetchComposer)?.id ?? 0;
   useEffect(() => {
     let live = true;
-    Promise.all([api<{ pins: LoomEvent[] }>(creds, composerBase + "/pins"), api<ChatPresentation>(creds, composerBase + "/presentation")])
-      .then(([p, t]) => { if (live) { setPins(p.pins); setPresentation(t); } }).catch(composerError);
-    return () => { live = false; };
-  }, [creds, composerBase, events.length]);
+    const timer = setTimeout(() => {
+      Promise.all([api<{ pins: LoomEvent[] }>(creds, composerBase + "/pins"), api<ChatPresentation>(creds, composerBase + "/presentation")])
+        .then(([p, t]) => { if (live) { setPins(p.pins); setPresentation(t); } }).catch(e => { if (live) composerError(e); });
+    }, 1000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [creds, composerBase, composerEvent]);
   useEffect(() => { if (draftError) setErr(draftError); }, [draftError]);
   const jumpMessage = async (id: number) => {
     let all = events;
@@ -1098,6 +1014,7 @@ export function ProjectScreen(props: {
 
   useEffect(() => {
     loadPending();
+    void getQueue(creds, project.id).then(setQueue).catch(() => {});
   }, [loadPending]);
 
   // The project's chats — the desktop's sidebar list, so the phone can switch.
@@ -1183,10 +1100,14 @@ export function ProjectScreen(props: {
         .catch(() => {});
     };
     const close = openLiveStream(creds, project.id, (raw) => {
-      const frame = raw as { type?: string; event?: LoomEvent; chat?: string } & Partial<StreamFrame>;
+      const frame = raw as { type?: string; event?: LoomEvent; chat?: string } & Partial<StreamFrame> & Partial<QueueView>;
       if (frame?.type === "hello") {
         // the first page hasn't landed yet: it will cover this
         if (threadFresh.current) catchUp();
+        return;
+      }
+      if (frame?.type === "queue" && Array.isArray(frame.queue) && typeof frame.paused === "boolean") {
+        setQueue({ queue: frame.queue, paused: frame.paused, reason: frame.reason, waitingFor: frame.waitingFor });
         return;
       }
       if (frame?.type === "stream") {
@@ -1256,7 +1177,7 @@ export function ProjectScreen(props: {
           .then(({ tree }) => setTree(tree))
           .catch(() => {});
       }
-    }, 4000);
+    }, 15000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, tab]);
@@ -1410,10 +1331,10 @@ export function ProjectScreen(props: {
 
   // Night Shift: each line in the box is a task — they run while you sleep, and one report lands in Main
   const nightShift = () => {
-    const tasks = text.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean);
+    const tasks = nightShiftTasks(text);
     if (!tasks.length) return setErr("type the tasks first, one per line — then 🌙 runs them while you're away");
     const to = selected ?? project.holder ?? undefined;
-    Alert.alert(
+    composerDismissal.closeThen(() => Alert.alert(
       "Start a night shift?",
       `${tasks.length} task${tasks.length === 1 ? "" : "s"}${to ? ` for ${to}` : ""}, one after another, a chat each. Proof checks every “done”; an agent going in circles is nudged. One report in the morning.`,
       [
@@ -1425,7 +1346,7 @@ export function ProjectScreen(props: {
             .catch((e: Error) => setErr(e.message));
         } },
       ],
-    );
+    ));
   };
 
   const adapters = project.agents.filter((a) => a.tier === "adapter");
@@ -1446,9 +1367,9 @@ export function ProjectScreen(props: {
   const [branchListing, setBranchListing] = useState<BranchListing | null>(null);
   useEffect(() => {
     let gone = false;
-    getBranches(creds, project.id, chatId).then((b) => { if (!gone) setBranchListing(b); }).catch(() => { if (!gone) setBranchListing(null); });
-    return () => { gone = true; };
-  }, [project.id, chatId, historyTry, events.length]);
+    const timer = setTimeout(() => { getBranches(creds, project.id, chatId).then((b) => { if (!gone) setBranchListing(b); }).catch(() => { if (!gone) setBranchListing(null); }); }, 1000);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [project.id, chatId, historyTry, composerEvent]);
   const branchCtx = useMemo(() => {
     if (!branchListing) return undefined;
     const byId = new Map(branchListing.branches.map((b) => [b.id, b]));
@@ -1490,10 +1411,18 @@ export function ProjectScreen(props: {
   const r = project.route;
   const routeActive = r && (r.status === "running" || r.status === "waiting_human");
   const armed = text.trim().length > 0 || attach.items.length > 0;
-  useProjectRail({ tabs: TABS.filter(t => t.key === tab || (t.key === "brain" ? brain.summary.shared && !brain.summary.hidden : t.key === "landing" ? !landing.summary.hidden && (brain.summary.shared || landing.summary.goals > 0 || landing.summary.count > 0) : t.key === "runners" ? runnersTabVisible({ ...runners.summary, shared: brain.summary.shared }) : true)), tab, chat: chatId, selectTab: setTab, selectChat: setChatId, seen, saveSeen });
+  const availableTabs = TABS.filter(t => t.key === tab || (t.key === "brain" ? brain.summary.shared && !brain.summary.hidden : t.key === "landing" ? !landing.summary.hidden && (brain.summary.shared || landing.summary.goals > 0 || landing.summary.count > 0) : t.key === "runners" ? runnersTabVisible({ ...runners.summary, shared: brain.summary.shared }) : true));
+  const tabGroups = visibleTabs({ available: availableTabs.map(t => t.key), current: tab });
+  const chatEvents = events.filter(e => (e.chat || "main") === chatId);
+  const chrome = threadChrome({ unread: unreadId, text, focused, events: chatEvents, retry: retryNotice(chatEvents) });
+  const header = headerItems(width);
+  const composerDismissal = useSheetDismissal(() => setComposerOptions(false));
+  const chatsDismissal = useSheetDismissal(() => setChatList(false));
+  const openChatMenu = (chat: Chat) => { setChatList(false); setTab("thread"); setChatMenu(chat); };
+  useProjectRail({ tabs: availableTabs, tab, chat: chatId, selectTab: setTab, selectChat: setChatId, seen, saveSeen, chatRevision, openChatMenu });
 
   return (
-    <KeyboardAvoidingView
+    <UnifiedChatsContext.Provider value={true}><KeyboardAvoidingView
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
@@ -1512,6 +1441,7 @@ export function ProjectScreen(props: {
       >
         <TouchableOpacity
           onPress={props.onBack}
+          accessibilityRole="button" accessibilityLabel="Back to projects"
           activeOpacity={0.7}
           style={{
             width: 34,
@@ -1524,35 +1454,48 @@ export function ProjectScreen(props: {
         >
           <Text style={{ color: T.dim, fontSize: 17, lineHeight: 20 }}>←</Text>
         </TouchableOpacity>
-        <TouchableOpacity onLongPress={composerActions.copyChat} style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: T.text, fontWeight: "600", fontSize: 14 }}>
             {project.name}
           </Text>
-          <Text style={{ color: T.faint, fontSize: 11, fontFamily: T.mono }}>
-            {`$${presentation.costUsd.toFixed(4)} · ${presentation.tokens} tokens · ${presentation.turns} turns`}
-          </Text>
-        </TouchableOpacity>
-        <R4CostMenu creds={creds} projectId={project.id} chat={chatId} />
-        <ProjectTools creds={creds} projectId={project.id} chat={chatId} />
-        <ProjectNotesButton creds={creds} projectId={project.id} />
-        <DeliveryChip creds={creds} projectId={project.id} />
-        <ConnectionBadge />
-        {project.needsInput || project.agents.some((a) => a.busy) ? (
-          <Btn small label="■ stop" onPress={() =>
+          {header.cost && <Text numberOfLines={1} style={{ color: T.faint, fontSize: 11, fontFamily: T.mono }}>
+            {`${usd(presentation.costUsd) || "$0.00"} · ${presentation.turns} turns`}
+          </Text>}
+        </View>
+        {header.visible.includes("connection") && <ConnectionBadge />}
+        {header.visible.includes("stop") && (
+          <Btn small accessibilityLabel="Stop this chat's turn" label="■ stop" onPress={() =>
             // this chat's turn, as on the desktop — not a turn in another thread
             void interrupt(creds, project.id, chatId)
               .then((r) => { if (!r.interrupted) setErr("Nothing is running in this chat."); })
               .catch((e) => setErr(String(e.message ?? e)))
           } />
-        ) : null}
+        )}
+        <Btn small label="⋯" accessibilityLabel="Project menu" onPress={() => setOverflow(true)} />
       </View>
+      {actionMenu}
+      {chatUndo && <View style={{ flexDirection: "row", alignItems: "center", padding: 8, gap: 8, backgroundColor: T.raised }}><Text accessibilityLiveRegion="polite" style={{ color: T.text, flex: 1 }}>{chatUndo.label}</Text><Btn small label="Undo" onPress={() => { const undo = chatUndo; setChatUndo(null); void Promise.resolve().then(undo.run).then(() => { reloadChats(); setChatRevision(n => n + 1); }).catch(composerError); }} /></View>}
+      <Sheet title="Project menu" visible={overflow} onClose={() => setOverflow(false)}>
+        <Text style={{ color: T.text }}>Costs and budget</Text>
+        <R4CostMenu creds={creds} projectId={project.id} chat={chatId} />
+        <Text style={{ color: T.text }}>Project tools</Text>
+        <ProjectTools creds={creds} projectId={project.id} chat={chatId} />
+        <ProjectNotesButton creds={creds} projectId={project.id} />
+        <DeliveryChip creds={creds} projectId={project.id} />
+        <Btn label="Copy chat" onPress={() => { void composerActions.copyChat(); setOverflow(false); }} />
+        <R4AgentSessions creds={creds} project={project} chat={chatId} events={events} onChat={id => { setChatId(id); setOverflow(false); }} onChanged={() => { refreshProject(); reloadChats(); }} />
+      </Sheet>
+      <Sheet title="More" visible={moreTabs} onClose={() => setMoreTabs(false)}>
+        {availableTabs.filter(t => tabGroups.more.includes(t.key)).map(t => <Btn key={t.key} label={t.label} onPress={() => { setTab(t.key); setMoreTabs(false); }} />)}
+      </Sheet>
 
       {/* tab strip — active tab carries a 2px underline; scrolls, six don't fit */}
-      <View
+      {!props.hideTabs && <View
         style={{
           backgroundColor: T.panel,
           borderBottomWidth: 1,
           borderBottomColor: T.line,
+          flexShrink: 0,
         }}
       >
         <ScrollView
@@ -1561,14 +1504,7 @@ export function ProjectScreen(props: {
           style={{ flexGrow: 0 }}
           contentContainerStyle={{ paddingHorizontal: spacing.md, gap: spacing.lg, alignItems: "stretch" }}
         >
-          {TABS.filter((t) => {
-            if (t.key === tab) return true;
-            if (t.key === "brain") return brain.summary.shared && !brain.summary.hidden;
-            if (t.key === "landing")
-              return !landing.summary.hidden && (brain.summary.shared || landing.summary.goals > 0 || landing.summary.count > 0);
-            if (t.key === "runners") return runnersTabVisible({ ...runners.summary, shared: brain.summary.shared });
-            return true;
-          }).map((t) => {
+          {tabGroups.primary.map(key => TABS.find(t => t.key === key)!).map((t) => {
             const count = t.key === "brain" ? brain.summary.inbox : t.key === "landing" ? landing.summary.count : 0;
             return (
               <TouchableOpacity
@@ -1581,7 +1517,7 @@ export function ProjectScreen(props: {
                   justifyContent: "center",
                   minHeight: 44,
                   borderBottomWidth: 2,
-                  borderBottomColor: tab === t.key ? (t.accent ?? T.dim) : "transparent",
+                  borderBottomColor: tab === t.key ? (t.accent ? T[t.accent] : T.thread) : "transparent",
                   marginBottom: -1,
                 }}
               >
@@ -1611,6 +1547,7 @@ export function ProjectScreen(props: {
               </TouchableOpacity>
             );
           })}
+          <Btn small label={tabGroups.more.includes(tab) ? `More · ${TABS.find(t => t.key === tab)?.label}` : "More"} onPress={() => setMoreTabs(true)} />
         </ScrollView>
         {routeActive && (
           <View style={{ paddingHorizontal: spacing.md, paddingBottom: 6 }}>
@@ -1620,7 +1557,9 @@ export function ProjectScreen(props: {
             </Text>
           </View>
         )}
-      </View>
+      </View>}
+
+        <R4ProjectTools creds={creds} projectId={project.id} tab={tab} empty={!events.some(e => e.kind === "message")} onPrompt={setText} />
 
       {pending.length > 0 && (
         <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
@@ -1630,76 +1569,22 @@ export function ProjectScreen(props: {
 
       {err && <Sys color={T.err} text={err} />}
 
-      <R4ProjectTools creds={creds} projectId={project.id} tab={tab} empty={!events.some(e => e.kind === "message")} onPrompt={setText} />
       {tab === "triggers" && <AutomationPanel creds={creds} projectId={project.id} />}
       {tab === "thread" ? (
         <>
-          <R4AgentSessions creds={creds} project={project} chat={chatId} unread={unreadId} events={events} onChat={setChatId} onChanged={() => { refreshProject(); reloadChats(); }} />
-          {/* chats — the desktop's sidebar list, so you can read previous chats */}
-          {(
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ maxHeight: 46, flexGrow: 0, backgroundColor: T.panel, borderBottomWidth: 1, borderBottomColor: T.line }}
-              contentContainerStyle={{ paddingHorizontal: spacing.md, paddingVertical: 8, gap: spacing.sm, alignItems: "center" }}
-            >
-              {/* first, so they're in reach however many chats there are: a new chat, or one brought in from an agent's own history */}
-              <TouchableOpacity
-                onPress={newChat}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="New chat"
-                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: T.line, borderStyle: "dashed" }}
-              >
-                <Text style={{ color: T.dim, fontSize: 12.5, fontWeight: "600" }}>+ New</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setImporting(true)}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Import chats from Claude Code, Codex or OpenCode"
-                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: T.line, borderStyle: "dashed" }}
-              >
-                <Text style={{ color: T.dim, fontSize: 12.5, fontWeight: "600" }}>⤓ Import</Text>
-              </TouchableOpacity>
-              {(() => {
-                const shown = [...chats, ...(extraChat && !chats.some((c) => c.id === extraChat.id) ? [extraChat] : [])]
-                  .filter((c) => !c.archived || c.id === chatId)
-                  // a run's / crew's threads ride under one chip (below), except the one you're in
-                  .filter((c) => !c.group || c.pinned || c.id === chatId)
-                  .sort((a, b) => (a.id === "main" ? -1 : b.id === "main" ? 1 : (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)));
-                const { unread, seen: based } = unreadChats(shown, seen, chatId);
-                if (Object.keys(based).length !== Object.keys(seen).length) setTimeout(() => saveSeen(based), 0);
-                return shown.map((c) => ({ c, dot: unread.has(c.id) }));
-              })().map(({ c, dot }) => {
-                const on = c.id === chatId;
-                return (
-                  <TouchableOpacity
-                    key={c.id}
-                    onPress={() => setChatId(c.id)}
-                    onLongPress={() => c.id !== "main" && setChatMenu(c)}
-                    delayLongPress={350}
-                    activeOpacity={0.7}
-                    accessibilityRole="tab"
-                    accessibilityHint={c.id === "main" ? undefined : "long-press to rename, pin, archive or delete"}
-                    accessibilityState={{ selected: on }}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      backgroundColor: on ? T.raised : "transparent",
-                      borderWidth: 1,
-                      borderColor: on ? T.line : "transparent",
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      {c.pinned ? <Text style={{ color: T.faint, fontSize: 10 }}>📌</Text> : null}
-                      <Text style={{ color: on ? T.text : T.dim, fontSize: 12.5, fontWeight: "600" }}>{c.title}</Text>
-                      {dot ? <View accessibilityLabel="unread" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: T.thread }} /> : null}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 10, backgroundColor: T.panel, borderBottomWidth: 1, borderColor: T.line }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open chat list" onPress={() => setChatList(true)} style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: "center" }}><Text numberOfLines={1} style={{ color: T.text, fontWeight: "600" }}>{chats.find(c => c.id === chatId)?.title ?? "Main"} ▾</Text></TouchableOpacity>
+            {chrome.catchUp && <Btn small label={catchingUp ? "Summarizing…" : "Catch me up"} disabled={catchingUp} onPress={() => { setCatchingUp(true); void api<{ summary: string }>(creds, composerBase + "/catchup", { method: "POST", body: JSON.stringify({ since: unreadId ? unreadId - 1 : 0, markRead: false }) }).then(r => setCatchup(r.summary)).catch(() => setErr("Couldn’t summarize unread messages. Try again.")).finally(() => setCatchingUp(false)); }} />}
+            {chrome.continuation && <Btn small label="Needs you · Continue" onPress={() => void sendMessage(creds, project.id, "Continue from where you stopped.", chrome.continuation?.agentId, chatId).catch(composerError)} />}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Search this chat" onPress={() => setSearchOpen(v => !v)} style={{ padding: 12 }}><Text style={{ color: T.dim }}>⌕</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Bookmarks and pins" onPress={() => void api<{ bookmarks: Array<{ chat: string; title: string; event: LoomEvent }> }>(creds, `/api/projects/${project.id}/bookmarks`).then(r => setBookmarks(r.bookmarks)).catch(composerError)} style={{ padding: 12 }}><Text style={{ color: T.dim }}>☆</Text></TouchableOpacity>
+          </View>
+          {chrome.retry && <Text accessibilityLiveRegion="polite" style={{ color: T.dim, paddingHorizontal: 12 }}>{chrome.retry}</Text>}
+          <Sheet title="Catch me up" visible={catchup !== null} onClose={() => setCatchup(null)}><Text selectable style={{ color: T.text }}>{catchup}</Text></Sheet>
+          <Sheet fullScreen title="Chats" onDismiss={chatsDismissal.onDismiss} visible={chatList} onClose={() => setChatList(false)}>
+            <View style={{ flexDirection: "row", gap: 8 }}><Btn label="New chat" onPress={() => { chatsDismissal.closeThen(newChat); }} /><Btn label="Import chats" onPress={() => { chatsDismissal.closeThen(() => setImporting(true)); }} /></View>
+          {/* Run groups are shortcuts; PhoneChats owns the only chat list, also on tablets. */}
+            <ScrollView horizontal contentContainerStyle={{ gap: spacing.sm }}>
               {/* one chip per run, race or crew: its threads open from a sheet */}
               {(() => {
                 const by = new Map<string, { g: NonNullable<Chat["group"]>; chats: Chat[] }>();
@@ -1715,8 +1600,8 @@ export function ProjectScreen(props: {
                   const color = /^(running|planning|starting|reviewing)$/.test(st) ? T.ok : /^(waiting_human|awaiting_approval)$/.test(st) ? T.warn : /^(failed|aborted|stopped|interrupted)$/.test(st) ? T.err : T.faint;
                   const on = e.chats.some((c) => c.id === chatId);
                   return (
-                    <TouchableOpacity key={k} onPress={() => setGroupOpen(e)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`${e.g.title}, ${e.chats.length} chats`}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: on ? T.line2 : T.line, backgroundColor: on ? T.raised : "transparent", maxWidth: 230 }}>
+                    <TouchableOpacity key={k} onPress={() => { chatsDismissal.closeThen(() => setGroupOpen(e)); }} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`${e.g.title}, ${e.chats.length} chats`}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: on ? T.line2 : T.line, backgroundColor: on ? T.raised : "transparent", maxWidth: 180 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
                       <Text style={{ color: on ? T.text : T.dim, fontSize: 12.5, fontWeight: "600", flexShrink: 1 }} numberOfLines={1}>{e.g.title}</Text>
                       <Text style={{ color: T.faint, fontSize: 11.5 }}>{e.chats.length}</Text>
@@ -1726,7 +1611,8 @@ export function ProjectScreen(props: {
               })()}
 
             </ScrollView>
-          )}
+            <PhoneChats creds={creds} project={project.id} cachedChats={chats} seen={seen} refreshKey={chatRevision} onOpen={c => { setChatId(c.id); setChatList(false); }} onMenu={openChatMenu} />
+          </Sheet>
           <Sheet title={groupOpen ? `${groupOpen.g.kind === "race" ? "Race" : groupOpen.g.kind === "crew" ? "Crew" : groupOpen.g.kind === "import" ? "Imported" : "Orchestra"} · ${groupOpen.chats.length} chats` : ""} visible={!!groupOpen} onClose={() => setGroupOpen(null)}>
             {groupOpen ? <Text style={{ color: T.dim, fontSize: 12.5, marginBottom: 6 }} numberOfLines={2}>{groupOpen.g.title}</Text> : null}
             {(groupOpen?.chats ?? []).map((c) => (
@@ -1754,22 +1640,29 @@ export function ProjectScreen(props: {
           />
           <NewChatSheet visible={newChatOpen} creds={creds} project={project} onClose={() => setNewChatOpen(false)} onCreated={chatCreated} />
           <ChatMenu
-            chat={chatMenu}
-            onClose={() => setChatMenu(null)}
+            chat={chatMenu} onUndo={offerUndo}
+            creds={creds} projectId={project.id} seen={seen} onSeen={saveSeen}
+            onClose={() => { setChatMenu(null); setChatRevision(v => v + 1); reloadChats(); }}
             onRename={(title) => chatMenu && void act(() => renameChat(creds, project.id, chatMenu.id, title))}
-            onFlags={(flags) => chatMenu && void act(() => setChatFlags(creds, project.id, chatMenu.id, flags))}
+            onFlags={(flags) => {
+              const chat = chatMenu; if (!chat) return;
+              void act(async () => {
+                await setChatFlags(creds, project.id, chat.id, flags);
+                if (flags.pinned !== undefined) offerUndo(flags.pinned ? "Chat pinned" : "Chat unpinned", () => setChatFlags(creds, project.id, chat.id, { pinned: !!chat.pinned }));
+              });
+            }}
             onDelete={() => chatMenu && void act(() => deleteChat(creds, project.id, chatMenu.id), chatMenu.id)}
             onMove={chatMenu && chatMenu.id !== "main" ? () => {
               const c = chatMenu;
               setChatMenu(null);
               void getTeamRunners(creds, project.id).then((r) => {
-                const mine = (r.runners ?? []).filter((x) => x.online && x.mine).slice(0, 3);
-                if (!mine.length) return Alert.alert("No runner online", "Start one of your machines with loom runner, then try again.");
-                Alert.alert(`Move "${c.title}"`, "After the current turn, its history and the agent's place go there; this copy stops taking messages.", [
+                const mine = (r.runners ?? []).filter((x) => x.online && x.mine);
+                if (!mine.length) return Alert.alert("No runner online", "Start one of your computers with loom runner, then try again.");
+                showMenu(`Move "${c.title}"`, "After the current turn, its history and the agent's place go there; this copy stops taking messages.", [
                   ...mine.map((x) => ({ text: x.label || x.deviceId, onPress: () => void act(() => moveChat(creds, project.id, c.id, x.deviceId)) })),
                   { text: "Cancel", style: "cancel" as const },
                 ]);
-              }).catch((e: Error) => Alert.alert("Couldn't list your machines", e.message));
+              }).catch((e: Error) => Alert.alert("Couldn't list your computers", e.message));
             } : undefined}
             onShareLive={(role) => {
               const c = chatMenu;
@@ -1793,22 +1686,12 @@ export function ProjectScreen(props: {
               </Text>
             </View>
           ) : null}
-          <View style={{ backgroundColor: T.panel, borderBottomWidth: 1, borderBottomColor: T.line }}>
-            <ScrollView horizontal contentContainerStyle={{ paddingHorizontal: 12, gap: 12 }}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => void api<{ bookmarks: Array<{ chat: string; title: string; event: LoomEvent }> }>(creds, `/api/projects/${project.id}/bookmarks`).then(r => setBookmarks(r.bookmarks)).catch(composerError)} style={{ paddingVertical: 10 }}><Text style={{ color: T.dim }}>Bookmarks</Text></TouchableOpacity>
-              {pins.map(p => <TouchableOpacity key={p.id} accessibilityRole="button" onPress={() => void jumpMessage(p.id).catch(composerError)} onLongPress={() => composerActions.pin(p.id)} style={{ paddingVertical: 10, maxWidth: 240 }}><Text numberOfLines={1} style={{ color: T.thread }}>Pinned · {String(p.payload.text ?? "")}</Text></TouchableOpacity>)}
-            </ScrollView>
-          </View>
-          <Sheet visible={bookmarks !== null} onClose={() => setBookmarks(null)} title="Bookmarks">
+          <Sheet visible={bookmarks !== null} onClose={() => setBookmarks(null)} title="Bookmarks and pins">
+            {pins.map(p => <Btn key={p.id} label={`Pinned · ${String(p.payload.text ?? "")}`} onPress={() => { setBookmarks(null); void jumpMessage(p.id).catch(composerError); }} />)}
             {!bookmarks?.length ? <Text style={{ color: T.dim, padding: 16 }}>No bookmarks yet.</Text> : bookmarks.map(b => <TouchableOpacity key={b.event.id} onPress={() => { setBookmarks(null); if (b.chat === chatId) void jumpMessage(b.event.id).catch(composerError); else { bookmarkJump.current = { chat: b.chat, id: b.event.id }; setChatId(b.chat); } }} style={{ padding: 16 }}><Text style={{ color: T.text }}>{b.title} · {String(b.event.payload.text ?? "")}</Text></TouchableOpacity>)}
           </Sheet>
-          <TouchableOpacity accessibilityRole="button" onPress={() => setSearchOpen(o => !o)} style={{ padding: 10 }}><Text style={{ color: T.dim }}>Search this chat</Text></TouchableOpacity>
           {searchOpen && <ChatSearch creds={creds} project={project.id} chat={chatId} events={events} onJump={id => { setSearchOpen(false); void jumpMessage(id).catch(composerError); }} />}
           {props.sharedDraft ? <View style={{ padding: 10 }}><Text style={{ color: T.dim }}>Shared text · choose a chat, then add it to your draft</Text><Text numberOfLines={4} style={{ color: T.text }}>{props.sharedDraft}</Text><Btn label="Add shared text" onPress={() => { setText(t => (t ? t + "\n\n" : "") + props.sharedDraft); props.onSharedDraft?.(); }} /><Btn label="Discard shared text" onPress={() => props.onSharedDraft?.()} /></View> : null}
-          {offlineQueue.filter(i => i.project === project.id && i.chat === chatId).map(i => <View key={i.id} style={{ padding: 10 }}>
-            <Text style={{ color: i.error ? T.err : T.dim }}>{i.error || "Waiting to send"} · {i.text.slice(0, 100)}</Text>
-            <Btn label="Discard queued message" onPress={() => void outbox(creds).then(async q => { await q.remove(i.id); setOfflineQueue([...q.items]); }).catch(composerError)} />
-          </View>)}
           <ThreadCtx.Provider value={threadCtx}>
           <FlatList
             ref={listRef}
@@ -1837,7 +1720,7 @@ export function ProjectScreen(props: {
                 <Sys color={T.warn} text={`Couldn't load this thread. ${historyErr} Trying again…`} />
               ) : null
             }
-            ListFooterComponent={<LiveReplies live={live} />}
+            ListFooterComponent={<><LiveReplies live={live} />{offlineQueue.filter(i => i.project === project.id && i.chat === chatId).map(i => <PendingBubble key={i.id} item={i} creds={creds} onEdit={restored => { setText(draft => draft ? `${draft}\n${restored.text}` : restored.text); setSelected(restored.agentId ?? null); setPlan(!!restored.plan); }} onError={composerError} />)}</>}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -2005,8 +1888,8 @@ export function ProjectScreen(props: {
                           {/* send it to someone else, as the desktop's target picker does */}
                           <TouchableOpacity
                             onPress={() =>
-                              Alert.alert("Send this to…", undefined, [
-                                ...["auto", ...adapters.map((a) => a.id), "orchestra"].filter((t) => t !== (item.target.kind === "agent" ? item.target.agentId : item.target.kind)).slice(0, 6).map((t) => ({
+                              showMenu("Send this to…", undefined, [
+                                ...["auto", ...adapters.map((a) => a.id), "orchestra"].filter((t) => t !== (item.target.kind === "agent" ? item.target.agentId : item.target.kind)).map((t) => ({
                                   text: t === "auto" ? "Whoever is free (auto)" : t === "orchestra" ? "Orchestrate it" : t,
                                   onPress: () => void queueEdit(creds, project.id, item.id, { target: t }).then(setQueue).catch((e) => setErr(String(e instanceof Error ? e.message : e))),
                                 })),
@@ -2045,6 +1928,7 @@ export function ProjectScreen(props: {
                 })}
               </View>
             )}
+            <Sheet title="Message options" onDismiss={composerDismissal.onDismiss} visible={composerOptions} onClose={() => setComposerOptions(false)}>
             <View
               style={{
                 flexDirection: "row",
@@ -2077,7 +1961,7 @@ export function ProjectScreen(props: {
                   <Text style={{ color: T.dim, fontSize: 12, fontWeight: "600" }}>🌙</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={() => setPromptsOpen(true)}
+                  onPress={() => { composerDismissal.closeThen(() => setPromptsOpen(true)); }}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityLabel="Prompts: saved and recent"
@@ -2111,6 +1995,8 @@ export function ProjectScreen(props: {
                 </View>
               </View>
             </View>
+              <R4ChatAnnotations creds={creds} projectId={project.id} chat={chatId} />
+            </Sheet>
             {(() => {
               // pre-flight: what a turn on whoever gets this message usually costs and takes
               const to = project.agents.find((a) => a.id === (selected ?? project.holder));
@@ -2122,9 +2008,8 @@ export function ProjectScreen(props: {
               ) : null;
             })()}
             <ModelEstimateLine creds={creds} projectId={project.id} agentId={selectedAgent?.id} chat={chatId} text={text} model={chats.find(c => c.id === chatId)?.model || selectedAgent?.model} />
-            <QuickReplies onUse={setText} />
+            {chrome.quickReplies && <QuickReplies onUse={reply => setText(draft => insertReply(draft, reply))} />}
             <AttachBar items={attach.items} onRemove={attach.remove} />
-            <R4ChatAnnotations creds={creds} projectId={project.id} chat={chatId} />
             <TeammateMentions creds={creds} projectId={project.id} text={text} onChange={setText} />
             <View
               style={{
@@ -2132,12 +2017,18 @@ export function ProjectScreen(props: {
                 gap: spacing.sm,
                 paddingHorizontal: spacing.sm + 2,
                 paddingVertical: spacing.sm + 2,
-                alignItems: "center",
+                alignItems: "flex-end",
               }}
             >
+              <Btn small label={composerTarget(selected ?? project.holder, plan)} accessibilityLabel="Message options" onPress={() => setComposerOptions(true)} />
               <AttachButton onAdd={attach.add} onError={(m) => setErr(m)} />
               <TextInput
-                style={{ ...field, flex: 1, paddingVertical: 9, fontSize: 14 }}
+                style={{ ...field, flex: 1, paddingVertical: 9, fontSize: 14, lineHeight: 20, height: inputHeight, minHeight: 40, maxHeight: 140, textAlignVertical: "top" }}
+                multiline blurOnSubmit={false}
+                submitBehavior={wideLayout(width, height) ? "submit" : "newline"}
+                onSubmitEditing={wideLayout(width, height) ? send : undefined}
+                onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+                onContentSizeChange={e => setInputHeight(Math.max(40, Math.min(140, e.nativeEvent.contentSize.height)))}
                 value={text}
                 onChangeText={setText}
                 placeholder={
@@ -2151,8 +2042,7 @@ export function ProjectScreen(props: {
                 }
                 placeholderTextColor={stt.listening ? T.err : T.faint}
                 selectionColor={T.accentBlue}
-                onSubmitEditing={send}
-                returnKeyType="send"
+                returnKeyType="default"
               />
               {stt.available && (
                 <TouchableOpacity
@@ -2198,9 +2088,9 @@ export function ProjectScreen(props: {
                 accessibilityHint={steerable ? `Hold to steer: ${steerable.id} takes it into the turn it's running now` : undefined}
                 activeOpacity={0.7}
                 style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 17,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: armed ? T.bright : T.raised,
@@ -2362,7 +2252,7 @@ export function ProjectScreen(props: {
                     : tasks.reason === "no-auth"
                       ? "gh is signed out"
                       : tasks.reason === "no-cli"
-                        ? "GitHub CLI not found on the daemon host"
+                        ? "GitHub CLI (gh) isn't installed on your computer"
                         : "couldn't load tasks"
                 }
               />
@@ -2494,7 +2384,7 @@ export function ProjectScreen(props: {
         onChanged={loadPending}
         kindOf={kindOf}
       />
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingView></UnifiedChatsContext.Provider>
   );
 }
 
@@ -2513,54 +2403,37 @@ export async function unpair(): Promise<void> {
   await clearCache();
 }
 
-/** Two minutes of pings as a row of bars, and what they add up to. */
-function LinkStrip(props: { samples: LinkSample[]; via: string }) {
-  const q = linkQuality(props.samples);
-  if (q.samples < 2) return null;
-  const color = q.grade === "good" ? T.ok : q.grade === "fair" ? T.warn : T.err;
-  return (
-    <View
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 }}
-      accessible
-      accessibilityLabel={`Link ${describeLink(q)}${props.via ? `, via ${props.via}` : ""}, over the last ${q.samples} checks`}
-    >
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 1.5, height: 14 }}>
-        {sparkBars(props.samples).map((h, i) => (
-          <View
-            key={i}
-            style={{
-              width: 3,
-              height: h < 0 ? 14 : Math.max(2, Math.round(h * 14)),
-              borderRadius: 1,
-              backgroundColor: h < 0 ? T.err : color,
-              opacity: h < 0 ? 0.9 : 0.55 + 0.45 * (i / props.samples.length),
-            }}
-          />
-        ))}
-      </View>
-      <Text style={{ color: T.dim, fontSize: 11, fontFamily: T.mono }} numberOfLines={1}>
-        {describeLink(q)}
-        {props.via ? ` · ${props.via}` : ""}
-      </Text>
-    </View>
-  );
-}
-
 /** Long-press a chat: rename it, pin or archive it, or delete it — the desktop sidebar's menu. */
 function ChatMenu(props: {
   chat: Chat | null;
+  creds: Creds; projectId: string; seen: SeenMap; onSeen: (seen: SeenMap) => void;
   /** Share live: a teammate joins this chat (read along / talk / talk and approve). */
   onShareLive?: (role: "view" | "reply" | "approve") => void;
   onClose: () => void;
+  onUndo?: (label: string, run: () => Promise<unknown> | void) => void;
   onRename: (title: string) => void;
   onFlags: (flags: { pinned?: boolean; archived?: boolean; prFeedback?: "off" | "ci" | "ci+reviews" }) => void;
   onDelete: () => void;
-  /** Move to another of your machines (#364). */
+  /** Move to another of your computers (#364). */
   onMove?: () => void;
 }) {
   const [title, setTitle] = useState("");
-  useEffect(() => setTitle(props.chat?.title ?? ""), [props.chat]);
+  const [hidden, setHidden] = useState(false);
+  const latestSeen = useRef(props.seen); latestSeen.current = props.seen;
+  const dismissal = useSheetDismissal(() => setHidden(true));
+  const [level, setLevel] = useState<string | null>(null), [levelError, setLevelError] = useState("");
+  const [labels, setLabels] = useState("");
+  const notificationPath = `/api/projects/${props.projectId}/chats/${encodeURIComponent(props.chat?.id ?? "main")}/notification-level`;
+  useEffect(() => {
+    setHidden(false); setTitle(props.chat?.title ?? ""); setLabels(((props.chat as (Chat & { labels?: Array<{ name: string; color: string }> }) | null)?.labels ?? []).map(label => label.name).join(", ")); setLevel(null); setLevelError("");
+    if (!props.chat) return;
+    let live = true;
+    void api<{ level: string }>(props.creds, notificationPath).then(r => { if (live) setLevel(r.level); }).catch(() => { if (live) setLevelError("Couldn't load notifications. Reopen this menu to try again."); });
+    return () => { live = false; };
+  }, [props.chat, props.creds, notificationPath]);
   const c = props.chat;
+  const { showMenu, actionMenu } = useActionMenu();
+  const actions = c ? chatMenuItems({ ...c, unread: (props.seen[c.id] ?? c.lastReplyId ?? 0) < (c.lastReplyId ?? 0) }, { share: !!props.onShareLive, move: !!props.onMove }) : [];
   const row = (label: string, onPress: () => void, color = T.text) => (
     <TouchableOpacity onPress={onPress} activeOpacity={0.7} accessibilityRole="button"
       style={{ minHeight: 46, justifyContent: "center", borderBottomWidth: 1, borderBottomColor: T.line }}>
@@ -2568,35 +2441,45 @@ function ChatMenu(props: {
     </TouchableOpacity>
   );
   return (
-    <Sheet title={c ? c.title : "Chat"} visible={!!c} onClose={props.onClose}>
+    <>{actionMenu}<Sheet title={c ? c.title : "Chat"} visible={!!c && !hidden} onDismiss={dismissal.onDismiss} onClose={props.onClose}>
       {c ? (
         <View style={{ gap: 4 }}>
-          <View style={{ flexDirection: "row", gap: 8, marginBottom: 6 }}>
+          {c.id !== "main" && <View style={{ flexDirection: "row", gap: 8, marginBottom: 6 }}>
             <TextInput value={title} onChangeText={setTitle} placeholder="Chat name" placeholderTextColor={T.faint}
               returnKeyType="done" onSubmitEditing={() => title.trim() && props.onRename(title.trim())}
               style={{ flex: 1, color: T.text, backgroundColor: T.raised, borderRadius: radii.input, paddingHorizontal: 12, height: 42, fontSize: 15 }} />
-            <TouchableOpacity disabled={!title.trim() || title.trim() === c.title} onPress={() => props.onRename(title.trim())}
+            <TouchableOpacity accessibilityRole="button" disabled={!title.trim() || title.trim() === c.title} onPress={() => props.onRename(title.trim())}
               style={{ paddingHorizontal: 14, borderRadius: radii.input, backgroundColor: T.bright, justifyContent: "center", opacity: !title.trim() || title.trim() === c.title ? 0.4 : 1 }}>
               <Text style={{ color: T.onBright, fontWeight: "700" }}>Rename</Text>
             </TouchableOpacity>
-          </View>
-          {props.onShareLive && row("Share live — they read along", () => props.onShareLive!("view"))}
-          {props.onShareLive && row("Share live — they can talk to the agent", () => props.onShareLive!("reply"))}
-          {props.onShareLive && row("Share live — talk and approve", () => props.onShareLive!("approve"))}
+          </View>}
+          <Text style={{ color: T.dim }}>Labels (separate with commas)</Text>
+          <TextInput accessibilityLabel="Chat labels" value={labels} onChangeText={setLabels} style={field} />
+          {row("Save labels", () => void api(props.creds, `/api/projects/${props.projectId}/chats/${encodeURIComponent(c.id)}/labels`, { method: "PUT", body: JSON.stringify({ labels: labels.split(",").map(s => s.trim()).filter(Boolean) }) }).then(props.onClose).catch(() => setLevelError("Couldn’t save labels. Try again.")))}
+          {row(actions.includes("Mark read") ? "Mark read" : "Mark unread", () => { props.onSeen(readChange(props.seen, c, (props.seen[c.id] ?? c.lastReplyId ?? 0) < (c.lastReplyId ?? 0))); props.onUndo?.("Read status changed", () => { const next = { ...latestSeen.current }; if (props.seen[c.id] === undefined) delete next[c.id]; else next[c.id] = props.seen[c.id]; props.onSeen(next); }); props.onClose(); })}
+          <Text style={{ color: T.dim }}>Notifications</Text>
+          {level === null && !levelError && <ActivityIndicator accessibilityLabel="Loading chat notifications" color={T.dim} />}
+          {level !== null && (["all", "needs-you", "none"] as const).map(l => <View key={l}>{row(`${l === "all" ? "All" : l === "needs-you" ? "Only when it needs you" : "Mute (approvals still notify)"}${level === l ? " ✓" : ""}`, () => void api(props.creds, notificationPath, { method: "PUT", body: JSON.stringify({ level: l }) }).then(() => { const previous = level; setLevel(l); props.onUndo?.("Notifications changed", () => api(props.creds, notificationPath, { method: "PUT", body: JSON.stringify({ level: previous }) })); props.onClose(); }).catch(() => setLevelError("Couldn’t save notifications. Try again.")))}</View>)}
+          {!!levelError && <Text accessibilityRole="alert" style={{ color: T.err }}>{levelError}</Text>}
+          {actions.includes("Share live") && row("Share live", () => dismissal.closeThen(() => showMenu("Share live", "Choose what your teammate can do.", [
+            { text: "Read along", onPress: () => props.onShareLive!("view") },
+            { text: "Talk to the agent", onPress: () => props.onShareLive!("reply") },
+            { text: "Talk and approve", onPress: () => props.onShareLive!("approve") },
+          ])))}
           {/* the PRs this chat opens: what comes back when they need work (#378) — tap to cycle */}
           {row(`PR feedback: ${({ off: "off", ci: "CI failures", "ci+reviews": "CI + reviews" } as const)[c.prFeedback ?? "ci"]}`, () =>
             props.onFlags({ prFeedback: (({ ci: "ci+reviews", "ci+reviews": "off", off: "ci" } as const)[c.prFeedback ?? "ci"]) }))}
-          {c.movedTo ? row(`Moved to ${c.movedTo.name} — continue it there`, () => {}, T.dim) : props.onMove ? row("Move to another machine…", props.onMove) : null}
-          {row(c.pinned ? "Unpin" : "Pin to the front", () => props.onFlags({ pinned: !c.pinned }))}
-          {row(c.archived ? "Unarchive" : "Archive", () => props.onFlags({ archived: !c.archived }))}
-          {row("Delete chat", () =>
+          {c.movedTo ? row(`Moved to ${c.movedTo.name} — continue it there`, () => {}, T.dim) : props.onMove ? row("Move to another computer…", () => dismissal.closeThen(props.onMove!)) : null}
+          {row(actions.includes("Unpin") ? "Unpin" : "Pin", () => props.onFlags({ pinned: !c.pinned }))}
+          {c.id !== "main" && row(c.archived ? "Unarchive" : "Archive", () => props.onFlags({ archived: !c.archived }))}
+          {c.id !== "main" && row("Delete chat", () =>
             Alert.alert("Delete this chat?", `"${c.title}" and its messages go. The project's memory keeps what it learned.`, [
               { text: "Cancel", style: "cancel" },
               { text: "Delete", style: "destructive", onPress: props.onDelete },
             ]), T.err)}
         </View>
       ) : null}
-    </Sheet>
+    </Sheet></>
   );
 }
 
@@ -2658,4 +2541,20 @@ function ImportSheet(props: { visible: boolean; creds: Creds; project: Project; 
       ) : null}
     </Sheet>
   );
+}
+
+function PendingBubble({ item, creds, onEdit, onError }: { item: PendingMessage; creds: Creds; onEdit: (item: PendingMessage) => void; onError: (error: unknown) => void }) {
+  const [late, setLate] = useState(false), [attempt, setAttempt] = useState(0);
+  useEffect(() => { const timer = setTimeout(() => setLate(true), 5000); return () => clearTimeout(timer); }, [item.id, attempt]);
+  const label = pendingLabel(item, late ? 5000 : 0);
+  const remove = () => outbox(creds).then(q => q.remove(item.id));
+  return <View style={{ alignSelf: "flex-end", maxWidth: "92%", marginVertical: 6, padding: 12, borderRadius: 12, backgroundColor: T.raised, gap: 6 }}>
+    <Text style={{ color: T.text, opacity: 0.65 }}>{item.text}</Text><Text accessibilityLiveRegion="polite" style={{ color: label === "Not sent" ? T.warn : T.dim }}>{label}</Text>
+    {!!item.error && <Text numberOfLines={2} accessibilityRole="alert" style={{ color: T.warn }}>{item.error}</Text>}
+    {label === "Not sent" && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <Btn small label="Retry" onPress={() => void outbox(creds).then(async q => { await q.retry(item.id); setLate(false); setAttempt(n => n + 1); await q.flush(); }).catch(onError)} />
+      <Btn small label="Edit" onPress={() => void remove().then(() => onEdit(item)).catch(onError)} />
+      <Btn small label="Discard" onPress={() => Alert.alert("Discard this message?", "This removes the unsent message from this phone.", [{ text: "Keep", style: "cancel" }, { text: "Discard", style: "destructive", onPress: () => void remove().catch(onError) }])} />
+    </View>}
+  </View>;
 }

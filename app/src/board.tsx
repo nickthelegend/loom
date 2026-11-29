@@ -4,6 +4,7 @@
  * Ready to merge. Add a task, hand one to an agent, move it along, delete it.
  */
 
+import { useActionMenu } from "./action-menu";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { AgentIcon, agentLabel } from "./agents";
@@ -19,6 +20,7 @@ export const BOARD_COLS: ReadonlyArray<{ key: string; label: string; color: () =
 ];
 
 export function BoardView(props: { creds: Creds; project: Project; onOpenChat?: (chat: string, title: string) => void; onOpenCrew?: (id: string) => void }) {
+  const { showMenu, actionMenu } = useActionMenu();
   const { creds, project } = props;
   const [cards, setCards] = useState<BoardCard[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function BoardView(props: { creds: Creds; project: Project; onOpenChat?: 
   const actions = (c: BoardCard) => {
     if (!c.own) return; // a PR or issue lives on GitHub; the board only shows it
     const moves = BOARD_COLS.filter((col) => col.key !== c.column).map((col) => ({ text: `Move to ${col.label}`, onPress: () => run(() => moveBoardTask(creds, project.id, c.id, col.key)) }));
-    Alert.alert(c.title.slice(0, 80), undefined, [
+    showMenu(c.title.slice(0, 80), undefined, [
       ...(c.column !== "working" ? [{ text: c.agent ? `Start with ${agentLabel(c.kind ?? c.agent)}` : "Hand to an agent", onPress: () => run(() => dispatchBoardTask(creds, project.id, c.id)) }] : []),
       ...moves,
       {
@@ -81,6 +83,7 @@ export function BoardView(props: { creds: Creds; project: Project; onOpenChat?: 
 
   return (
     <View style={{ gap: spacing.md }}>
+      {actionMenu}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <TextInput ref={draftInput} value={draft} onChangeText={setDraft} placeholder="New task…" placeholderTextColor={T.faint} returnKeyType="done" onSubmitEditing={() => void add()}
           style={{ flex: 1, color: T.text, backgroundColor: T.raised, borderRadius: radii.key, paddingHorizontal: 12, height: 40, fontSize: 14 }} />

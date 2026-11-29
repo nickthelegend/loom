@@ -477,7 +477,7 @@ export function TeamRunnersView(props: { creds: Creds; project: Project; pulse?:
     try {
       take(await getTeamRunners(creds, project.id));
     } catch (e) {
-      setErr(statusOf(e) === 404 ? "This daemon doesn't know runners yet. Update Loom on your computer." : errText(e));
+      setErr(statusOf(e) === 404 ? "Runners are not available on this computer yet. Update Loom on your computer." : errText(e));
     }
     loadRuns();
   }, [creds, project.id, take, loadRuns]);

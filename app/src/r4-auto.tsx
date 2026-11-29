@@ -50,9 +50,9 @@ export function AutomationPanel({ creds, projectId }: { creds: Creds; projectId:
         {data && <Text accessibilityLiveRegion="polite" style={{ color: T.dim }}>{automationStatus(data)}</Text>}
         {message ? <Text selectable accessibilityLiveRegion="polite" style={{ color: T.text }}>{message}</Text> : null}
         {data?.owner && <View>
-          {input("Quiet hours (local time)", quiet, setQuiet)}{input("Days quiet hours start", days, setDays)}
+          {input("Automation quiet hours (local time)", quiet, setQuiet)}{input("Days automation quiet hours start", days, setDays)}
           <Action title="Set quiet hours" disabled={busy} onPress={() => void action("/api/automation", "PUT", { quiet, days })} />
-          <Action title="Quiet hours off" disabled={busy} onPress={() => void action("/api/automation", "PUT", { quiet: "off" })} />
+          <Action title="Automation quiet hours off" disabled={busy} onPress={() => void action("/api/automation", "PUT", { quiet: "off" })} />
           {input("Pause for (blank means until resumed)", duration, setDuration)}
           <Action title={paused ? "Resume all automation" : "Pause all automation"} disabled={busy} onPress={() => void action("/api/automation", "PUT", { paused: !paused, ...(duration ? { for: duration } : {}) })} />
         </View>}
@@ -70,7 +70,7 @@ export function AutomationPanel({ creds, projectId }: { creds: Creds; projectId:
         {!editing && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>{automationKinds.filter(k => data?.owner || k !== "file").map(k => <Action key={k} title={(draft.kind === k ? "✓ " : "") + k} onPress={() => edit("kind", k)} />)}</View>}
         {input("Name", draft.name, s => edit("name", s))}
         {draft.kind !== "webhook" && input("When", draft.when, s => edit("when", s))}
-        <Text style={{ color: T.dim }}>{ { schedule: "Example: every weekday at 9am. Times are local to the daemon. When editing, leave blank to keep the existing schedule.", file: "Project glob, e.g. docs/**. Prompt: {{files}}", event: "turn_failed | pr_merged | ci_failed | run_completed | approval_expired. Prompt: {{event.type}}", branch: "Branch name. Prompt: {{commits}} and {{range}}", url: "Public URL. Prompt: {{old}} and {{new}}", webhook: "A signed incoming webhook starts this trigger." }[draft.kind]}</Text>
+        <Text style={{ color: T.dim }}>{ { schedule: "Example: every weekday at 9am. Times are local to the computer. When editing, leave blank to keep the existing schedule.", file: "Project glob, e.g. docs/**. Prompt: {{files}}", event: "turn_failed | pr_merged | ci_failed | run_completed | approval_expired. Prompt: {{event.type}}", branch: "Branch name. Prompt: {{commits}} and {{range}}", url: "Public URL. Prompt: {{old}} and {{new}}", webhook: "A signed incoming webhook starts this trigger." }[draft.kind]}</Text>
         {draft.kind === "schedule" && <Action title="Preview next five runs" disabled={busy} onPress={() => {
           setBusy(true); const when = draft.when.trim();
           void api<{ cron: string; next: number[] }>(creds, base + "/preview", { method: "POST", body: JSON.stringify({ when }) }).then(r => setPreview({ when, ...r })).catch(e => setMessage(e.message)).finally(() => setBusy(false));

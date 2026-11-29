@@ -47,7 +47,7 @@ export function ProjectTools(props: { creds: Creds; projectId: string; chat: str
     }
   };
   return <>
-    <Btn small label="Tools" onPress={() => setVisible(true)} />
+    <Btn small label="Project tools" onPress={() => setVisible(true)} />
     <Sheet title="Project tools" visible={visible} onClose={() => setVisible(false)}>
       <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
         {[

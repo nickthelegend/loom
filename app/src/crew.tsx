@@ -10,6 +10,7 @@
  * while the crew works, because a phone can drop the feed without noticing.
  */
 
+import { useActionMenu } from "./action-menu";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Linking, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import {
@@ -136,6 +137,7 @@ function Btn(props: { label: string; onPress: () => void; kind?: "primary" | "ou
 }
 
 export function CrewView(props: { creds: Creds; project: Project; pulse: number; initialCrewId?: string; onOpenChat: (chatId: string, title: string) => void }) {
+  const { showMenu, actionMenu } = useActionMenu();
   const { creds, project } = props;
   const [crews, setCrews] = useState<Crew[] | null>(null);
   const [previews, setPreviews] = useState<Record<string, CrewTeammate[]>>({});
@@ -244,8 +246,8 @@ export function CrewView(props: { creds: Creds; project: Project; pulse: number;
     if (!crew || crew.busy) return;
     const options = roster.filter((a) => a.id !== mate.agent);
     if (!options.length) return;
-    Alert.alert(`Who sits in ${mate.id}?`, `Now: ${mate.agent}`, [
-      ...options.slice(0, 6).map((a) => ({
+    showMenu(`Who sits in ${mate.id}?`, `Now: ${mate.agent}`, [
+      ...options.map((a) => ({
         text: a.id,
         onPress: () => {
           const teammates = crew.teammates.map((t) => (t.id === mate.id ? { ...t, agent: a.id } : t));
@@ -332,6 +334,7 @@ export function CrewView(props: { creds: Creds; project: Project; pulse: number;
 
   return (
     <View style={{ flex: 1 }}>
+    {actionMenu}
     <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       {/* hero */}
       <Panel>
