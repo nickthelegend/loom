@@ -103,6 +103,7 @@ export function registerMessagesRoutes(app: Express, withRuntime: WithRuntime, t
         effort?: string;
       };
       if (!text?.trim()) return void res.status(400).json({ error: "missing text" });
+      if (chat && !rt.chats().some(c => c.id === chat)) return void res.status(404).json({ error: "Chat not found. Choose an existing chat or create one before sending." });
       let prompt = text;
       if (body.replyTo !== undefined) {
         const who = req as typeof req & { projectScope?: string[] | null };

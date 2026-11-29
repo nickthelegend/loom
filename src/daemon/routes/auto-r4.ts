@@ -20,7 +20,7 @@ export function registerAutomationRoutes(app: Express, withRuntime: WithRuntime,
   app.get(base, withRuntime(async (rt, req, res) => {
     const state = readAutomation(rt.info.dir), data = readTriggers(rt.info.dir), control = readControl();
     const heldQueue = rt.queue.snapshot().items.filter(i => (i.automation || i.when?.kind === "at") && automationHold()).length;
-    res.json({ ...data, triggers: data.triggers.map(t => ({ ...publicTrigger(t), nextAt: nextFire(t) })),
+    res.json({ runs: data.runs, triggers: data.triggers.map(t => ({ ...publicTrigger(t), nextAt: nextFire(t) })),
       control: owner(req) ? control : { quiet: Boolean(control.quiet), paused: Boolean(control.paused) }, canEditTriggers: admin(req), hold: automationHold(), held: state.held.length + heldQueue, owner: owner(req), ...readWebhooks(rt.info.dir) });
   }));
   app.post(base + "/preview", withRuntime(async (_rt, req, res) => {
