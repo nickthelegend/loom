@@ -33,7 +33,7 @@ export const featureTours = [
 /** Match the running release, never advertise Unreleased work as a shipped update. */
 export function whatsNew(version = VERSION) {
   const file = new URL("../../../CHANGELOG.md", import.meta.url);
-  const changelog = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""; // no changelog shipped: nothing to show
+  const changelog = fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : ""; // no changelog shipped: nothing to show; a Windows checkout has CRLF
   const section = changelog.split(/^## /m).find(s => s.startsWith(`[${version}]`));
   const highlights = (section ?? "").split("\n").filter(l => l.startsWith("- ")).slice(0, 8).map(line => {
     const text = line.slice(2).replace(/\*\*/g, "");

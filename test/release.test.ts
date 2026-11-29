@@ -16,7 +16,7 @@ it("ships the same version across CLI, desktop, phone and lockfiles", () => {
 });
 
 it("ships eight curated highlights with bundled help targets for the installed release", () => {
-  const changelog = read("CHANGELOG.md");
+  const changelog = read("CHANGELOG.md").replace(/\r\n/g, "\n"); // a Windows checkout has CRLF
   const section = changelog.split(/^## /m).find(s => s.startsWith(`[${VERSION}]`));
   expect(section).toBeDefined();
   const highlights = section!.split("### Highlights\n")[1]?.split(/^### /m)[0]
