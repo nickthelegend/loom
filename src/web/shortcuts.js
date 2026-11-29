@@ -1,4 +1,5 @@
 /** Device-local bindings shared by Settings, the palette and native menus. */
+import { devMode } from './mode.js';
 import { isGuest } from './share-live.js';
 import { COMMANDS,runCommand } from './commands.js';
 import { esc } from './format.js';
@@ -38,11 +39,28 @@ export function syncNativeShortcuts(){
   window.loomNative.setShortcuts(bindings).catch(function(){});
 }
 export function renderShortcuts(pane){
+  var rows = [
+    ["In the composer", [["Enter", "Send"], ["⇧Enter", "New line"], ["↑ / ↓", "Walk through what you sent here (empty box)"], ["@", "Mention a file"], ["/", "Actions"]]],
+    ["Navigation", [["N / P", "New task / New project (outside text fields)"], ["[ / ]", "Previous / next prompt"], ["?", "Keyboard shortcuts"], ["Esc", "Close a menu, dialog or find"]]],
+    ["Find", [["Enter / ⇧Enter", "Previous / next match"]]],
+  ];
+  rows.push(["Right-click", [["Messages", "Copy, retry, quote, branch, save as a prompt"], ["Code blocks", "Copy code, put it in the composer"],
+    ["Files", "Open, mention in chat, copy path" + (window.loomNative ? ", reveal" : "")], ["Projects & chats", "Settings, rename, pin, archive, export"]]]);
   pane.innerHTML = '<div class="setphead">Shortcuts</div><p class="snote">Saved on this device. Focus a binding and press the new shortcut. Backspace disables it.</p>' +
-    COMMANDS.map(function(c){ return '<label class="shortcutrow"><span>' + esc(c.label) + '</span><input readonly aria-label="' + esc(c.label) + ' shortcut" data-shortcut="' + esc(c.id) + '" value="' + esc(shortcutLabel(c)) + '"></label>'; }).join('') +
-    '<p id="shortcut-error" role="status"></p><button class="btn outline" id="shortcut-reset">Restore defaults</button>';
+    COMMANDS.filter(function(c){ return devMode() || !c.dev; }).map(function(c){ return '<label class="shortcutrow"><span>' + esc(c.label) + '</span><input readonly aria-label="' + esc(c.label) + ' shortcut" data-shortcut="' + esc(c.id) + '" value="' + esc(shortcutLabel(c)) + '"></label>'; }).join('') +
+    '<p id="shortcut-error" role="status"></p><button class="btn outline" id="shortcut-reset">Restore defaults</button>' +
+    '<div class="kbgrid">' + rows.map(function(g){
+      return '<div class="kbsec"><div class="kbh">' + esc(g[0]) + '</div>' + g[1].map(function(r){
+        return '<div class="kbrow"><span class="kbd">' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>';
+      }).join('') + '</div>';
+    }).join('') + '</div><button type="button" class="btn outline" id="kbtour">Take the tour again</button>';
+  pane.querySelector('#kbtour').onclick = function(){
+    var close = document.getElementById('sclose'); if (close) close.click();
+    if (state.startTour) setTimeout(function(){ state.startTour(true); }, 50);
+  };
   pane.querySelectorAll('[data-shortcut]').forEach(function(input){
     input.onkeydown = function(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Tab' || e.key === 'Escape') return;
       e.preventDefault(); e.stopPropagation();
       if (['Meta','Control','Alt','Shift'].indexOf(e.key) >= 0) return;
@@ -57,7 +75,7 @@ export function installShortcuts(){
   syncNativeShortcuts();
   window.addEventListener('storage', function(e){ if (e.key === KEY) syncNativeShortcuts(); });
   document.addEventListener('keydown', function(e){
-    if (!state.token || isGuest() || e.isComposing || e.repeat || document.querySelector('.scrim')) return;
+    if (!state.token || isGuest() || e.isComposing || e.keyCode === 229 || e.repeat || document.querySelector('.scrim')) return;
     var k = eventKey(e);
     var command = COMMANDS.find(function(c){ var binding = shortcutFor(c); return binding && comparable(binding) === comparable(k); });
     // Consume replaced defaults too: the older contextual listeners must not revive them.

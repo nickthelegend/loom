@@ -76,6 +76,7 @@ function mount(){
     ask(t);
   };
   el.querySelector("#sdbox").onkeydown = function(e){
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); el.querySelector("#sdform").requestSubmit ? el.querySelector("#sdform").requestSubmit() : el.querySelector("#sdsend").click(); }
     else if (e.key === "Escape") { e.preventDefault(); closeSide(); }
   };

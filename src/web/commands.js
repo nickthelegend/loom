@@ -15,7 +15,7 @@ import { enterWorkspace,paneId } from './workspace.js';
 import { openTriggers } from './triggers-ui.js';
 import { setThemePref } from './theme.js';
 import { ICONS } from './icons.js';
-import { devMode, SIMPLE_TABS } from './mode.js';
+import { devMode, setDevMode, SIMPLE_TABS } from './mode.js';
 
   /**
    * One menu-bar item, by name. Each presses the button (or calls the
@@ -23,8 +23,8 @@ import { devMode, SIMPLE_TABS } from './mode.js';
    * disagree about what a command does.
    */
   function runCommand(item){
+    if (document.querySelector(".scrim")) return;
     if (runHelpCommand(item)) return;
-    var scrim = document.querySelector(".scrim");
     var click = function(id, why){
       var b = document.getElementById(id);
       // present is enough: a narrow chat column hides some top-bar buttons, and
@@ -35,7 +35,7 @@ import { devMode, SIMPLE_TABS } from './mode.js';
     };
     var needProject = function(){ if (!state.pid || !state.showTab) { toast("open a project first"); return false; } return true; };
     // a menu shortcut for a Developer tool, pressed in Simple mode: say where it is rather than half-open it
-    if (!devMode() && devOnly(item)) { toast("That\u2019s a Developer mode tool \u2014 turn it on in Settings \u2192 Preferences"); return; }
+    if (!devMode() && devOnly(item)) { toast("This tool uses Developer mode.", { label: "Turn on Developer mode", run: function(){ setDevMode(true); if (state.rerender) state.rerender(); runCommand(item); } }); return; }
     var command = COMMANDS.find(function(c){ return c.id === item; });
     if (command && item !== "palette" && (!command.needsProject || state.pid)) rememberCommand(item);
     if (item.indexOf("tab:") === 0) { if (needProject()) state.showTab(item.slice(4)); return; }
@@ -54,20 +54,20 @@ import { devMode, SIMPLE_TABS } from './mode.js';
     }
     if (item.indexOf("project:") === 0 || item.indexOf("chat:") === 0) { stepThrough(item); return; }
     switch (item) {
-      case "settings": if (!scrim) openSettingsModal(); return;
-      case "cloud": if (!scrim) openSettingsModal("cloud"); return;
-      case "team-settings": if (!scrim) openSettingsModal("team"); return;
+      case "settings": openSettingsModal(); return;
+      case "cloud": openSettingsModal("cloud"); return;
+      case "team-settings": openSettingsModal("team"); return;
       case "pair": openConnectPhone(); return;
-      case "import-chats": if (!scrim && state.pid) openImportChats(state.pid); return;
+      case "import-chats": if (state.pid) openImportChats(state.pid); return;
       case "new-chat": {
         var rows = Array.prototype.filter.call(document.querySelectorAll("[data-newchat]"), function(r){ return r.getAttribute("data-newchat") === state.pid; });
         var row = rows[0] || document.querySelector("[data-newchat]");
         if (row) row.click(); else toast("open a project first");
         return;
       }
-      case "new-task": if (!scrim) openTaskModal(state.pid); return;
-      case "add-project": if (!scrim) openProjectModal(); return;
-      case "project-settings": if (state.pid && !scrim) openProjectSettings(state.pid); else toast("open a project first"); return;
+      case "new-task": openTaskModal(state.pid); return;
+      case "add-project": openProjectModal(); return;
+      case "project-settings": if (state.pid) openProjectSettings(state.pid); else toast("open a project first"); return;
       case "orchestrate":
         if (!state.setComposerMode) { toast("open a project first"); return; }
         if (state.showTab) state.showTab("thread");
@@ -83,7 +83,7 @@ import { devMode, SIMPLE_TABS } from './mode.js';
       case "bookmarks": if (state.showBookmarks) state.showBookmarks(); return;
       case "export-chat": if (state.exportThread) state.exportThread(); else toast("open a chat first"); return;
       case "find": if (state.openFind) state.openFind(); else toast("open a chat first"); return;
-      case "palette": if (!scrim) openPalette(); return;
+      case "palette": openPalette(); return;
       case "prompts": if (state.openPrompts) state.openPrompts(); else toast("open a chat first"); return;
       case "toggle-sidebar": {
         var off = !document.documentElement.classList.contains("nosidebar");
@@ -112,13 +112,13 @@ import { devMode, SIMPLE_TABS } from './mode.js';
       case "join":
         askLink();
         return;
-      case "shortcuts": openSettingsModal("shortcuts"); return;
+      case "shortcuts": openShortcuts(); return;
       case "notifications": openNotificationHistory(); return;
       case "triggers": if (needProject()) openTriggers(state.pid, state.project && state.project.name); return;
-      case "bridges": if (!scrim) openSettingsModal("bridges"); return;
+      case "bridges": openSettingsModal("bridges"); return;
       case "split-right": case "split-down": {
         var dir = item === "split-down" ? "column" : "row";
-        if (paneId()) { try { window.parent.postMessage({ loom: "pane", id: paneId(), type: "split", dir: dir }, location.origin); } catch (e) {} }
+        if (paneId() && window.parent !== window) { try { window.parent.postMessage({ loom: "pane", id: paneId(), type: "split", dir: dir }, location.origin); } catch (e) {} }
         else enterWorkspace(dir);
         return;
       }
@@ -157,6 +157,7 @@ import { devMode, SIMPLE_TABS } from './mode.js';
    * shortcut (desktop), an icon, and whether it needs a project open.
    * The same names the menu bar sends, so ⌘K and the menu never drift.
    */
+  var DEV_COMMANDS = { "split-right": 1, "split-down": 1, bridges: 1, orchestrate: 1, crew: 1, prompts: 1, tools: 1, "toggle-rail": 1, "toggle-terminal": 1, "toggle-browser": 1, console: 1 };
   var COMMANDS = [
     ["palette", "Search everything", "⌘K", ICONS.search, false],
     ["notifications", "Notification history", "", ICONS.clock, false],
@@ -210,10 +211,9 @@ import { devMode, SIMPLE_TABS } from './mode.js';
     ["theme:dark", "Dark theme", "", ICONS.moon, false],
     ["theme:system", "Match system theme", "", ICONS.sun, false],
     ["shortcuts", "Keyboard shortcuts", "⌘/", ICONS.keyboard, false],
-  ].map(function(c){ return { id: c[0], label: c[1], keys: c[2], icon: c[3], needsProject: c[4] }; });
+  ].map(function(c){ return { id: c[0], label: c[1], keys: c[2], icon: c[3], needsProject: c[4], dev: devOnly(c[0]) }; });
 
   /** Commands that open a Developer mode tool (mode.js); Simple mode leaves them out. */
-  var DEV_COMMANDS = { orchestrate: 1, crew: 1, prompts: 1, tools: 1, "toggle-rail": 1, "toggle-terminal": 1, "toggle-browser": 1, console: 1 };
   function devOnly(id){
     if (id.indexOf("tab:") === 0) return SIMPLE_TABS.indexOf(id.slice(4)) < 0;
     return !!DEV_COMMANDS[id];

@@ -4,8 +4,8 @@ import { agentLabel, brandMark } from './agents.js';
 import { api } from './connection.js';
 import { esc, money } from './format.js';
 import { ICONS, LOADER } from './icons.js';
-import { setDevMode } from './mode.js';
-import { toast } from './notifications.js';
+import { devMode, setDevMode } from './mode.js';
+import { askConfirm, toast } from './notifications.js';
 import { openProjectModal, openSettingsModal } from './settings.js';
 import { state } from './state.js';
 import { tryDemo } from './try-demo.js';
@@ -56,7 +56,7 @@ import { tryDemo } from './try-demo.js';
         '<div class="hct">Who’s winning · 30 days</div><div id="hscorelist"></div></div></section>' +
     "</div>";
 
-    function act(key){
+    async function act(key){
       if (key === "try") return tryDemo(el.querySelector('[data-home="try"]'));
       if (key === "install-agent") return openSettingsModal("setup");
       if (key === "open-project") return openProjectModal();
@@ -66,6 +66,7 @@ import { tryDemo } from './try-demo.js';
       var first = (state.projects || [])[0];
       if (!first) return openProjectModal();
       if (key === "run-fleet") {
+        if (!devMode() && !await askConfirm("Turn on Developer mode to start a fleet? You can switch back in Settings → Preferences.", { ok: "Turn on Developer mode" })) return;
         // Orchestra lives in Developer mode; turn it on and open the project ready to orchestrate
         setDevMode(true);
         try { localStorage.setItem("loomOrchNext:" + first.id, "1"); } catch (e) {}

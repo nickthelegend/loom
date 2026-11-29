@@ -14,7 +14,7 @@ import { copyText } from './clipboard.js';
 import { api,logout } from './connection.js';
 import { avatarSrc,esc,rel } from './format.js';
 import { ICONS,LOADER } from './icons.js';
-import { askConfirm,askText,chime,devicePref,setDevicePref,toast } from './notifications.js';
+import { openDialog,askConfirm,askText,chime,devicePref,setDevicePref,toast } from './notifications.js';
 import { state } from './state.js';
 import { JOB_KIND,loadTeam,loadTeamPolicy,loadTeamRunners,loadTeamShare,runnerName,teamAvatar,teamEditing,teamField,teamHooks,teamInviteHtml,teamInvites,teamNotify,teamPolicyHtml,teamRunners,teamShareHtml,teamShareOf,teamShares,wireTeamForms,wireTeamInvites,wireTeamShare } from './team.js';
 import { ACCENTS,appearancePref,applyAppearance,isElectron,setThemePref,themePref } from './theme.js';
@@ -44,23 +44,23 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
   function openSettingsModal(section){
     if (document.querySelector(".scrim")) return;
     // The project whose brain/handoff prefs we edit \u2014 the open one, if any.
-    var pid = (location.hash.match(/^#p\/(.+)$/) || [])[1] || state.pid || null;
+    var pid = state.pid || (location.hash.match(/^#p\/([^/]+)/) || [])[1] || null;
     var SECTIONS = [
       { id: "setup", label: "Setup", icon: ICONS.tasks },
-      { id: "ops", label: "Operations", icon: ICONS.console },
-      { id: "diagnostics", label: "Diagnostics", icon: ICONS.console },
-      { id: "models", label: "Models", icon: ICONS.gear },
+      { dev: true, id: "ops", label: "Operations", icon: ICONS.console },
+      { dev: true, id: "diagnostics", label: "Diagnostics", icon: ICONS.console },
+      { dev: true, id: "models", label: "Models", icon: ICONS.gear },
       { id: "shortcuts", label: "Shortcuts", icon: ICONS.keyboard },
       { id: "preferences", label: "Preferences", icon: ICONS.gear },
       { id: "updates", label: "Updates", icon: ICONS.up },
       { id: "devices", label: "Devices", icon: ICONS.agents },
       { id: "accounts", label: "Accounts", icon: ICONS.team },
-      { id: "aliases", label: "CLI aliases", icon: ICONS.console },
-      { id: "agentskills", label: "Loom for agents", icon: ICONS.agents },
+      { dev: true, id: "aliases", label: "CLI aliases", icon: ICONS.console },
+      { dev: true, id: "agentskills", label: "Loom for agents", icon: ICONS.agents },
       { id: "cloud", label: "Loom Cloud", icon: ICONS.cloud },
       { id: "team", label: "Team", icon: ICONS.team },
-      { id: "integrations", label: "Integrations & email", icon: ICONS.gear },
-      { id: "bridges", label: "Slack & Discord", icon: ICONS.chat },
+      { dev: true, id: "integrations", label: "Integrations & email", icon: ICONS.gear },
+      { dev: true, id: "bridges", label: "Slack & Discord", icon: ICONS.chat },
       { id: "about", label: "About", icon: ICONS.info }
     ];
     var cur = section || "setup";
@@ -72,16 +72,13 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       '<div class="setpane" id="setpane">' + LOADER + "</div></div>" +
     "</div>";
     document.body.appendChild(scrim);
-    function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); delete teamHooks().settings; }
-    function onKey(e){ if (e.key === "Escape") { e.preventDefault(); close(); } }
-    document.addEventListener("keydown", onKey);
-    scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
+    var close = openDialog(scrim, { label: "Settings", onClose: function(){ gen++; delete teamHooks().settings; } });
     document.getElementById("sclose").onclick = close;
 
     var nav = document.getElementById("setnav");
     var pane = document.getElementById("setpane");
     function drawNav(){
-      nav.innerHTML = '<div class="navh">Settings</div>' + SECTIONS.map(function(s){
+      nav.innerHTML = '<div class="navh">Settings</div>' + SECTIONS.filter(function(s){ return devMode() || !s.dev; }).map(function(s){
         return '<button data-sec="' + s.id + '" class="' + (s.id === cur ? "on" : "") + '">' + s.icon + "<span>" + esc(s.label) + "</span></button>";
       }).join("");
       Array.prototype.forEach.call(nav.querySelectorAll("button"), function(b){
@@ -251,7 +248,7 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
         Array.prototype.forEach.call(pane.querySelectorAll("[data-acctforget]"), function(b){
           b.onclick = function(){
             var id = b.getAttribute("data-acctforget");
-            askConfirm("Forget account " + id + "?\n\nIts folder and sign-in stay on disk; agents using it fall back to the default sign-in.", { ok: "Forget" }).then(function(ok){
+            askConfirm("Forget account " + id + "?\n\nIts folder and sign-in stay on disk; agents using it fall back to the default sign-in.", { ok: "Forget", danger: true }).then(function(ok){
               if (!ok) return;
               sapi("/api/accounts/" + encodeURIComponent(id), { method: "DELETE" }).then(renderAccounts).catch(function(e){ toast(e.message); });
             });
@@ -325,7 +322,7 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
           b.onclick = function(){
             var action = b.getAttribute("data-skillsdo"), agents = b.getAttribute("data-skillsfor").split(",");
             if (action === "install") return run(action, agents);
-            askConfirm("Remove the Loom skills from " + agents.map(function(a){ return SKILL_AGENT_LABEL[a] || a; }).join(" and ") + "?\n\nOnly the folders Loom installed are removed; your own skills stay.", { ok: "Remove" })
+            askConfirm("Remove the Loom skills from " + agents.map(function(a){ return SKILL_AGENT_LABEL[a] || a; }).join(" and ") + "?\n\nOnly the folders Loom installed are removed; your own skills stay.", { ok: "Remove", danger: true })
               .then(function(ok){ if (ok) run(action, agents); });
           };
         });
@@ -371,13 +368,8 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
     }
 
     // ---- Preferences: theme, and per-project brain/handoff knobs -------------
-    function patchCfg(body, okMsg){
-      sapi("/api/projects/" + pid + "/config", { method: "PATCH", body: JSON.stringify(body) })
-        .then(function(){ if (okMsg) toast(okMsg); if(body.brain && typeof body.brain.continuity === "boolean") renderPrefs(); })
-        .catch(function(e){ toast(e.message); renderPrefs(); });
-    }
     function renderPrefs(){
-      var h = '<div class="setphead">Preferences</div>';
+      var h = '<div class="setphead">Preferences</div><div class="setpsub">This device</div>';
       // Simple by default; Developer mode turns on the rest of what Loom has (mode.js)
       h += '<div class="sgrouph">Mode</div>';
       h += '<div class="prow"><div class="pl"><div class="pt">Developer mode</div>' +
@@ -417,7 +409,7 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
         toast(v === "dev" ? "Developer mode on \u2014 every tool is back" : "Simple mode \u2014 just what you need");
         // redraw the app around the settings window, then this section with its new words
         if (state.rerender) state.rerender();
-        renderPrefs();
+        drawNav(); renderPrefs();
       });
       bindSeg("notifydone", function(v){
         setDevicePref("notifyDone", v === "on");
@@ -439,92 +431,14 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       });
       bindSeg("theme", function(v){ setThemePref(v); });
       mountAppearance(pane);
-      var pp = document.getElementById("projprefs");
-      if (!pid) { pp.innerHTML = '<div class="snote">Open a project to change how its brain learns and how handoff briefs are written.</div>'; return; }
-      pp.innerHTML = LOADER;
-      sapi("/api/projects/" + pid + "/config").then(function(cfg){
-        var pname = state.project && state.project.name ? state.project.name : "this project";
-        var hh = '<div class="sgrouph">Brain \u00b7 ' + esc(pname) + "</div>";
-        hh += '<div class="prow"><div class="pl"><div class="pt">Native context continuity</div>' +
-          '<div class="pd">Sequential Codex, Claude Code and OpenCode switching with per-chat sessions, protected user context and delivery diagnostics. Uses SQLite search; helpers and local inference are disabled. Bridges and parallel execution are not supported in this mode.</div></div>' +
-          '<div class="pc">' + seg("continuity", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.brain.continuity ? "on" : "off") + "</div></div>";
-        if (!cfg.brain.continuity) {
-          hh += '<div class="prow"><div class="pl"><div class="pt">Memory extractor</div>' +
-            '<div class="pd">After each turn a small model reads what changed and files what\u2019s worth keeping. Off means the brain holds only what you write by hand.</div></div>' +
-            '<div class="pc">' + seg("extractor", [{ v: "auto", l: "Auto" }, { v: "off", l: "Off" }], cfg.brain.extractor) + "</div></div>";
-          // Which model does the reading: Claude Haiku runs on your Claude plan,
-          // every turn; a free or local model keeps that usage for your own work.
-          if (cfg.brain.extractor !== "off") hh += '<div class="prow"><div class="pl"><div class="pt">Extractor model</div>' +
-            '<div class="pd" id="extmodelnote">Claude Haiku uses your Claude plan on every turn, whichever agent took it. A local Ollama model costs nothing; OpenRouter\u2019s free models share its daily cap.</div></div>' +
-            '<div class="pc"><select id="extmodel"><option value="">' + esc(cfg.brain.model || "haiku") + "</option></select></div></div>";
-          hh += '<div class="prow"><div class="pl"><div class="pt">Semantic retrieval</div>' +
-            '<div class="pd">Finds memories that mean the same thing in different words — “how does login work” reaching a note about JWKS. Needs a local model runtime Loom doesn’t ship: <code>npm i -g @huggingface/transformers</code> (~470MB once), then a 23MB model downloads on first use. Without it, retrieval is the three lexical channels it has always been.</div></div>' +
-            '<div class="pc">' + seg("semantic", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.brain.semantic ? "on" : "off") + "</div></div>";
-          hh += '<div class="sgrouph">Handoffs</div>';
-          hh += '<div class="prow"><div class="pl"><div class="pt">Brief style</div>' +
-            '<div class="pd">How the baton note is written when one agent hands to the next. Template is instant and free; LLM distills it with a small Claude.</div></div>' +
-            '<div class="pc">' + seg("projection", [{ v: "template", l: "Template" }, { v: "llm", l: "LLM" }], cfg.projection.mode) + "</div></div>";
-        }
-        hh += '<div class="sgrouph">Tools \u00b7 ' + esc(pname) + "</div>";
-        hh += '<div class="prow"><div class="pl"><div class="pt">Skills</div>' +
-          '<div class="pd">Instructions your agents load for this project — install from GitHub or a folder, turn them on and off.</div></div>' +
-          '<div class="pc"><button class="btn outline sm" type="button" data-tools="skills">' + ICONS.spark + "Manage skills</button></div></div>";
-        hh += '<div class="prow"><div class="pl"><div class="pt">MCP servers</div>' +
-          '<div class="pd">Tools your agents can call — GitHub, Linear, Slack, databases. Claude Code and Codex use them.</div></div>' +
-          '<div class="pc"><button class="btn outline sm" type="button" data-tools="mcp">' + ICONS.plug + "Manage servers</button></div></div>";
-        hh += '<div class="prow"><div class="pl"><div class="pt">Loom tools for agents</div>' +
-          '<div class="pd">Give the agents Loom runs here the Loom MCP tools: start agents on other models, message them, run an Orchestra, search and add to the brain. Each turn gets its own credential that can only read this project and use those tools. Orchestra workers always get them.</div></div>' +
-          '<div class="pc">' + seg("loomtools", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.loomTools ? "on" : "off") + "</div></div>";
-        var agents = cfg.agents || [];
-        hh += '<div class="prow"><div class="pl"><div class="pt">Default agent</div>' +
-          '<div class="pd">Who receives a message when nobody holds the baton.</div></div>' +
-          '<div class="pc"><select id="defagent"><option value="">First available</option>' +
-          agents.map(function(a){ return '<option value="' + esc(a.id) + '"' + (a.id === cfg.defaultAgent ? " selected" : "") + ">" + esc(a.id) + "</option>"; }).join("") +
-          "</select></div></div>";
-        pp.innerHTML = hh;
-        renderAgenticTools(pp, pid);
-        bindSeg("continuity", function(v){ patchCfg({ brain: { continuity: v === "on" } }, "Native continuity " + v); });
-        bindSeg("extractor", function(v){ patchCfg({ brain: { extractor: v } }, v === "off" ? "Extractor off" : "Extractor on"); });
-        bindSeg("loomtools", function(v){ patchCfg({ loomTools: v === "on" }, v === "on" ? "Agents here can use Loom's tools" : "Loom tools off for this project"); });
-        var ext = document.getElementById("extmodel");
-        if (ext) {
-          var cur = cfg.brain.model || "haiku";
-          var fill = function(opts){
-            if (!opts.some(function(o){ return o[0] === cur; })) opts.push([cur, cur]);
-            ext.innerHTML = opts.map(function(o){ return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("");
-          };
-          fill([["haiku", "Claude Haiku \u2014 your Claude plan"]]);
-          sapi("/api/providers").then(function(r){
-            var on = {}; (r.providers || []).forEach(function(p){ if (p.configured) on[p.id] = true; });
-            var opts = [["haiku", "Claude Haiku \u2014 your Claude plan"]];
-            if (on.openrouter) opts.push(["openrouter/pool:free", "OpenRouter free models (daily cap)"]);
-            if (!on.ollama) return fill(opts);
-            return sapi("/api/models?provider=ollama").then(function(m){
-              (m.models || []).slice(0, 20).forEach(function(x){ var id = x.id || x; opts.push(["ollama/" + id, "Ollama \u00b7 " + id + " (local, free)"]); });
-              fill(opts);
-            }).catch(function(){ fill(opts); });
-          }).catch(function(){});
-          ext.onchange = function(){ patchCfg({ brain: { model: ext.value } }, "Extractor model: " + ext.value); };
-        }
-        bindSeg("semantic", function(v){
-          patchCfg({ brain: { semantic: v === "on" } },
-            v === "on" ? "Semantic retrieval on — it warms up in the background" : "Semantic retrieval off");
-        });
-        bindSeg("projection", function(v){ patchCfg({ projection: { mode: v } }, "Briefs: " + v); });
-        Array.prototype.forEach.call(pp.querySelectorAll("[data-tools]"), function(b){
-          b.onclick = function(){
-            var kind = b.getAttribute("data-tools");
-            close();
-            if (state.pid !== pid) location.hash = "#p/" + pid;
-            var tries = 0;
-            (function go(){
-              if (state.openTools && state.pid === pid && document.getElementById("box")) return state.openTools(kind);
-              if (++tries < 40) setTimeout(go, 100); else toast("open " + pname + "\u2019s chat, then try again");
-            })();
-          };
-        });
-        document.getElementById("defagent").onchange = function(){ patchCfg({ defaultAgent: this.value }, "Default agent saved"); };
-      }).catch(function(e){ pp.innerHTML = '<div class="snote">' + esc(e.message) + "</div>"; });
+      var pp = pane.querySelector('#projprefs');
+      pp.innerHTML = pid ? '<div class="sgrouph">This project</div><p class="snote">Agents, memory, skills and project rules live in Project settings.</p><button class="btn outline" data-project-preferences>Open Project settings</button>' : '<p class="snote">Open a project to change its agents, memory and rules.</p>';
+      var projectButton = pp.querySelector('[data-project-preferences]');
+      if (projectButton) projectButton.onclick = function(){ close(); openProjectSettings(pid); };
+      if (pid && !devMode()) {
+        var basics = document.createElement('div');
+        pp.appendChild(basics); mountProjectPreferences(basics, pid);
+      }
     }
 
     // ---- Updates: is this Loom current, and bring it up to date -------------
@@ -673,8 +587,8 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       askConfirm("Remove " + list.length + " unused device" + (list.length === 1 ? "" : "s") + "?\n\nTheir tokens stop working. Anything you still use can pair again in a minute.", { ok: "Remove them", danger: true })
         .then(function(ok){
           if (!ok) return;
-          return Promise.all(list.map(function(c){ return sapi("/api/pair/clients/" + encodeURIComponent(c.id), { method: "DELETE" }).catch(function(){ return null; }); }))
-            .then(function(){ toast("removed " + list.length + " unused device" + (list.length === 1 ? "" : "s")); renderDevices(); });
+          return Promise.all(list.map(function(c){ return sapi("/api/pair/clients/" + encodeURIComponent(c.id), { method: "DELETE" }).then(function(){ return true; }, function(){ return false; }); }))
+            .then(function(results){ toast("Removed " + results.filter(Boolean).length + " of " + list.length + " unused devices"); renderDevices(); });
         });
     }
     function renderDevices(){
@@ -764,8 +678,8 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       };
       var off = document.getElementById("cloudoff");
       if (off) off.onclick = function(){ act("disable", {}, off); };
-      document.getElementById("cloudrot").onclick = function(){
-        if (!window.confirm("Rotate the Loom Cloud key? Every phone paired through the cloud has to pair again.")) return;
+      document.getElementById("cloudrot").onclick = async function(){
+        if (!await askConfirm("Rotate the Loom Cloud key? Every phone paired through the cloud has to pair again.", { ok: "Rotate key", danger: true })) return;
         act("rotate", {}, this);
       };
     }
@@ -904,9 +818,9 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       var pm = box.querySelector("[data-trpcmd]"); if (pm) pm.onclick = function(){ copyText("loom runner join '" + tpair + "'"); };
       var ph = box.querySelector("[data-trphide]"); if (ph) ph.onclick = function(){ tpair = null; redraw(); };
       Array.prototype.forEach.call(box.querySelectorAll("[data-trrevoke]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var label = b.getAttribute("data-trlabel");
-          if (!window.confirm("Revoke " + label + "? It\u2019s removed from the hub and every team key rotates: your devices and teammates get the new key automatically; the runner can\u2019t read anything new.")) return;
+          if (!await askConfirm("Revoke " + label + "? It\u2019s removed from the hub and every team key rotates: your devices and teammates get the new key automatically; the runner can\u2019t read anything new.", { ok: "Revoke runner", danger: true })) return;
           b.disabled = true;
           runnerSact("revoke", { deviceId: b.getAttribute("data-trrevoke") }).then(function(){ toast("revoked " + label + " \u2014 team keys rotated"); if (pid) loadTeamRunners(pid, true); }, fail(b));
         };
@@ -1005,10 +919,10 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
       var nameOf = function(id){ var x = teams.filter(function(y){ return y.id === id; })[0]; return x ? x.name : "the team"; };
       var kvOf = function(id){ var x = teams.filter(function(y){ return y.id === id; })[0]; return x && x.keyVersion != null ? Number(x.keyVersion) : 0; };
       Array.prototype.forEach.call(pane.querySelectorAll("[data-tremove]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var id = b.getAttribute("data-tteamid"), who = b.getAttribute("data-tlogin");
-          if (!window.confirm("Remove " + who + " from " + nameOf(id) + "?\n\nThe team key rotates to v" + (kvOf(id) + 1) + ": " + who +
-            " keeps what they already saw, but can\u2019t read anything new. Everyone else\u2019s devices get the new key automatically.")) return;
+          if (!await askConfirm("Remove " + who + " from " + nameOf(id) + "?\n\nThe team key rotates to v" + (kvOf(id) + 1) + ": " + who +
+            " keeps what they already saw, but can\u2019t read anything new. Everyone else\u2019s devices get the new key automatically.", { ok: "Remove member", danger: true })) return;
           b.disabled = true;
           teamSact("remove", { userId: b.getAttribute("data-tremove"), teamId: id })
             .then(function(r){ toast("removed " + who + " \u2014 key rotated to v" + ((r && r.keyVersion) || "?")); })
@@ -1016,9 +930,9 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
         };
       });
       Array.prototype.forEach.call(pane.querySelectorAll("[data-trotate]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var id = b.getAttribute("data-trotate");
-          if (!window.confirm("Rotate the key for " + nameOf(id) + "? Every member\u2019s device is sent the new key; anything published from now on is sealed with it.")) return;
+          if (!await askConfirm("Rotate the key for " + nameOf(id) + "? Every member\u2019s device is sent the new key; anything published from now on is sealed with it.", { ok: "Rotate key", danger: true })) return;
           b.disabled = true;
           teamSact("rotate", { teamId: id })
             .then(function(r){ toast("key rotated to v" + ((r && r.keyVersion) || "?")); })
@@ -1026,9 +940,9 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
         };
       });
       Array.prototype.forEach.call(pane.querySelectorAll("[data-tleave]"), function(b){
-        b.onclick = function(){
+        b.onclick = async function(){
           var id = b.getAttribute("data-tleave");
-          if (!window.confirm("Leave " + nameOf(id) + "? You stop seeing its sessions and feed, and your projects stop publishing to it.")) return;
+          if (!await askConfirm("Leave " + nameOf(id) + "? You stop seeing its sessions and feed, and your projects stop publishing to it.", { ok: "Leave team", danger: true })) return;
           b.disabled = true;
           teamSact("leave", { teamId: id })
             .then(function(){ delete teamInvites[id]; toast("left " + nameOf(id)); })
@@ -1167,6 +1081,99 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
   }
 
 
+
+  function mountProjectPreferences(pp, pid){
+    var pane = pp;
+    function seg(name, opts, val){
+      return '<div class="seg" data-seg="' + name + '">' + opts.map(function(o){
+        return '<button data-val="' + o.v + '" class="' + (o.v === val ? "on" : "") + '">' + esc(o.l) + "</button>";
+      }).join("") + "</div>";
+    }
+    function bindSeg(name, fn){
+      var box = pane.querySelector('[data-seg="' + name + '"]');
+      if (!box) return;
+      Array.prototype.forEach.call(box.querySelectorAll("button"), function(b){
+        b.onclick = function(){
+          if (b.classList.contains("on")) return;
+          Array.prototype.forEach.call(box.querySelectorAll("button"), function(x){ x.classList.remove("on"); });
+          b.classList.add("on");
+          fn(b.getAttribute("data-val"));
+        };
+      });
+    }
+
+    function patchCfg(body, message){
+      api('/api/projects/' + encodeURIComponent(pid) + '/config', { method: 'PATCH', body: JSON.stringify(body) })
+        .then(function(){ if (message) toast(message); if (pp.isConnected) mountProjectPreferences(pp, pid); })
+        .catch(function(e){ toast(e.message); });
+    }
+      pp.innerHTML = LOADER;
+      api("/api/projects/" + pid + "/config").then(function(cfg){
+        var pname = state.project && state.project.name ? state.project.name : "this project";
+        var hh = '<div class="sgrouph">Brain \u00b7 ' + esc(pname) + "</div>";
+        if (devMode()) hh += '<div class="prow"><div class="pl"><div class="pt">Native context continuity</div>' +
+          '<div class="pd">Sequential Codex, Claude Code and OpenCode switching with per-chat sessions, protected user context and delivery diagnostics. Uses SQLite search; helpers and local inference are disabled. Bridges and parallel execution are not supported in this mode.</div></div>' +
+          '<div class="pc">' + seg("continuity", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.brain.continuity ? "on" : "off") + "</div></div>";
+        if (!cfg.brain.continuity) {
+          hh += '<div class="prow"><div class="pl"><div class="pt">Memory extractor</div>' +
+            '<div class="pd">After each turn a small model reads what changed and files what\u2019s worth keeping. Off means the brain holds only what you write by hand.</div></div>' +
+            '<div class="pc">' + seg("extractor", [{ v: "auto", l: "Auto" }, { v: "off", l: "Off" }], cfg.brain.extractor) + "</div></div>";
+          // Which model does the reading: Claude Haiku runs on your Claude plan,
+          // every turn; a free or local model keeps that usage for your own work.
+          if (cfg.brain.extractor !== "off") hh += '<div class="prow"><div class="pl"><div class="pt">Extractor model</div>' +
+            '<div class="pd" id="extmodelnote">Claude Haiku uses your Claude plan on every turn, whichever agent took it. A local Ollama model costs nothing; OpenRouter\u2019s free models share its daily cap.</div></div>' +
+            '<div class="pc"><select id="extmodel"><option value="">' + esc(cfg.brain.model || "haiku") + "</option></select></div></div>";
+          if (devMode()) hh += '<div class="prow"><div class="pl"><div class="pt">Semantic retrieval</div>' +
+            '<div class="pd">Finds memories that mean the same thing in different words — “how does login work” reaching a note about JWKS. Needs a local model runtime Loom doesn’t ship: <code>npm i -g @huggingface/transformers</code> (~470MB once), then a 23MB model downloads on first use. Without it, retrieval is the three lexical channels it has always been.</div></div>' +
+            '<div class="pc">' + seg("semantic", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.brain.semantic ? "on" : "off") + "</div></div>";
+          if (devMode()) hh += '<div class="sgrouph">Handoffs</div>';
+          if (devMode()) hh += '<div class="prow"><div class="pl"><div class="pt">Brief style</div>' +
+            '<div class="pd">How the baton note is written when one agent hands to the next. Template is instant and free; LLM distills it with a small Claude.</div></div>' +
+            '<div class="pc">' + seg("projection", [{ v: "template", l: "Template" }, { v: "llm", l: "LLM" }], cfg.projection.mode) + "</div></div>";
+        }
+        if (devMode()) hh += '<div class="prow"><div class="pl"><div class="pt">Loom tools for agents</div>' +
+          '<div class="pd">Give the agents Loom runs here the Loom MCP tools: start agents on other models, message them, run an Orchestra, search and add to the brain. Each turn gets its own credential that can only read this project and use those tools. Orchestra workers always get them.</div></div>' +
+          '<div class="pc">' + seg("loomtools", [{ v: "on", l: "On" }, { v: "off", l: "Off" }], cfg.loomTools ? "on" : "off") + "</div></div>";
+        var agents = cfg.agents || [];
+        hh += '<div class="prow"><div class="pl"><div class="pt">Default agent</div>' +
+          '<div class="pd">Who receives a message when nobody holds the baton.</div></div>' +
+          '<div class="pc"><select id="defagent"><option value="">First available</option>' +
+          agents.map(function(a){ return '<option value="' + esc(a.id) + '"' + (a.id === cfg.defaultAgent ? " selected" : "") + ">" + esc(a.id) + "</option>"; }).join("") +
+          "</select></div></div>";
+        pp.innerHTML = hh;
+        if (devMode()) renderAgenticTools(pp, pid);
+        bindSeg("continuity", function(v){ patchCfg({ brain: { continuity: v === "on" } }, "Native continuity " + v); });
+        bindSeg("extractor", function(v){ patchCfg({ brain: { extractor: v } }, v === "off" ? "Extractor off" : "Extractor on"); });
+        bindSeg("loomtools", function(v){ patchCfg({ loomTools: v === "on" }, v === "on" ? "Agents here can use Loom's tools" : "Loom tools off for this project"); });
+        var ext = pp.querySelector("#extmodel");
+        if (ext) {
+          var cur = cfg.brain.model || "haiku";
+          var fill = function(opts){
+            if (!opts.some(function(o){ return o[0] === cur; })) opts.push([cur, cur]);
+            ext.innerHTML = opts.map(function(o){ return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("");
+          };
+          fill([["haiku", "Claude Haiku \u2014 your Claude plan"]]);
+          api("/api/providers").then(function(r){
+            var on = {}; (r.providers || []).forEach(function(p){ if (p.configured) on[p.id] = true; });
+            var opts = [["haiku", "Claude Haiku \u2014 your Claude plan"]];
+            if (on.openrouter) opts.push(["openrouter/pool:free", "OpenRouter free models (daily cap)"]);
+            if (!on.ollama) return fill(opts);
+            return api("/api/models?provider=ollama").then(function(m){
+              (m.models || []).slice(0, 20).forEach(function(x){ var id = x.id || x; opts.push(["ollama/" + id, "Ollama \u00b7 " + id + " (local, free)"]); });
+              fill(opts);
+            }).catch(function(){ fill(opts); });
+          }).catch(function(){});
+          ext.onchange = function(){ patchCfg({ brain: { model: ext.value } }, "Extractor model: " + ext.value); };
+        }
+        bindSeg("semantic", function(v){
+          patchCfg({ brain: { semantic: v === "on" } },
+            v === "on" ? "Semantic retrieval on — it warms up in the background" : "Semantic retrieval off");
+        });
+        bindSeg("projection", function(v){ patchCfg({ projection: { mode: v } }, "Briefs: " + v); });
+        pp.querySelector("#defagent").onchange = function(){ patchCfg({ defaultAgent: this.value }, "Default agent saved"); };
+      }).catch(function(e){ pp.innerHTML = '<div class="snote">' + esc(e.message) + "</div>"; });
+  }
+
   // Per-project settings: toggle agents on/off and set each agent's role. Every
   // change lands on .loom/config.json and re-renders the fleet everywhere.
   function openProjectSettings(pid){
@@ -1176,10 +1183,7 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
     scrim.innerHTML = '<div class="modal psetmodal"><div class="modalhead">Project settings<button class="iconbtn" id="psx" aria-label="close">' + ICONS.x + '</button></div><div class="modalbody" id="psbody"><div class="loader"><i></i><i></i><i></i><i></i></div></div></div>';
     document.body.appendChild(scrim);
     registerProjectHelp(scrim, pid);
-    function close(){ scrim.remove(); document.removeEventListener("keydown", onKey); delete teamHooks().pset; }
-    function onKey(e){ if (e.key === "Escape") close(); }
-    document.addEventListener("keydown", onKey);
-    scrim.addEventListener("click", function(ev){ if (ev.target === scrim) close(); });
+    var close = openDialog(scrim, { label: "Project settings", onClose: function(){ delete teamHooks().pset; } });
     document.getElementById("psx").onclick = close;
     function afterChange(){
       load();
@@ -1225,6 +1229,8 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
         '<div class="psrows" id="pspolicies"><div class="loader"><i></i><i></i><i></i><i></i></div></div>' +
         '<div class="pssec" style="margin-top:14px">Team</div><div id="psteam">' + LOADER + "</div>" +
         '<div class="pssec" style="margin-top:14px">Storage</div><div id="psstore" class="psstore">' + LOADER + "</div>";
+      var preferences = document.createElement('div'); preferences.className = 'project-preferences';
+      body.appendChild(preferences); mountProjectPreferences(preferences, pid);
       document.getElementById("psvalidate").onclick = function(){
         var button = this, out = document.getElementById("psvalidation");
         button.disabled = true;
@@ -1650,6 +1656,7 @@ import { TRY_BTN, bindTryDemo } from './try-demo.js';
     }
     btn.onclick = create;
     function onKey(e){
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") { e.preventDefault(); close(); }
       // Enter in a one-line text field submits, as it does everywhere else
       else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (e.target && e.target.tagName === "INPUT" && e.target.type !== "checkbox"))) { e.preventDefault(); create(); }

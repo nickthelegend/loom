@@ -1414,16 +1414,17 @@ describe("web app · settings", () => {
   });
 
   /**
-   * The whole point of Preferences is that a click here changes what the daemon
-   * does. Flip the brain extractor off and prove the config actually moved —
-   * read it straight back from the API the page also writes to.
+   * Simple mode keeps memory controls in Preferences; Developer mode links to
+   * their single home in Project settings. Both routes must update the daemon.
    */
-  it("Preferences writes a project's brain setting through to the daemon", async () => {
-    const m = mount({ hash: `#p/${projectId}` });
+  it.each([true, false])("project memory controls write through to the daemon (Simple mode: %s)", async simple => {
+    const m = mount({ simple, hash: `#p/${projectId}` });
     await openSection(m, "preferences");
-    // the per-project knobs load after a second fetch
-    await waitUntil(() => !!$(m, '#setpane [data-seg="extractor"] [data-val="off"]'));
-    click($(m, '#setpane [data-seg="extractor"] [data-val="off"]'));
+    if (!simple) click($(m, '[data-project-preferences]'));
+    const control = (simple ? '#setpane' : '.project-preferences') + ' [data-seg="extractor"] [data-val="off"]';
+    // The per-project controls load after a second fetch.
+    await waitUntil(() => !!$(m, control));
+    click($(m, control));
 
     await waitUntil(async () => {
       const r = await fetch(`${baseUrl}/api/projects/${projectId}/config`, {

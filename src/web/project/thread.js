@@ -743,7 +743,7 @@ export function createThread(view) {
       var history = [], liveSnapshot;
       function page(before){
         return api("/api/projects/" + view.pid + "/events?limit=" + PAGE + "&chat=" + encodeURIComponent(view.chatId) + (before ? "&before=" + before : "")).then(function(j){
-          if (request !== historyRequest || state.pid !== view.pid || state.chat !== view.chatId) return { events: [] };
+          if (pageGone() || request !== historyRequest || state.pid !== view.pid || state.chat !== view.chatId) return { events: [] };
           if (!before) liveSnapshot = j.live;
           history = (j.events || []).concat(history);
           if (readBefore !== undefined && j.events.length === PAGE && j.events[0].id > readBefore) return page(j.events[0].id);
@@ -752,7 +752,7 @@ export function createThread(view) {
       }
       return page(0)
         .then(function(j){
-          if (request !== historyRequest || state.pid !== view.pid || state.chat !== view.chatId) return;
+          if (pageGone() || request !== historyRequest || state.pid !== view.pid || state.chat !== view.chatId) return;
           var evs = j.events || [];
           forceScroll = true;
           append(evs);
@@ -777,7 +777,14 @@ export function createThread(view) {
           // versions of a message (#375): the ‹ n/m › pagers, once the thread is on screen
           if (state.loadBranches) state.loadBranches();
         })
-        .catch(function(err){ if (request !== historyRequest) return; toast(err.message); flushPending(); });
+        .catch(function(err){
+          if (pageGone() || request !== historyRequest || state.pid !== view.pid || state.chat !== view.chatId) return;
+          var feed = document.getElementById("feed");
+          if (feed) {
+            feed.innerHTML = '<div class="thread-error" role="status">Couldn’t load this chat. <button class="btn outline" data-retry-history>Retry</button></div>';
+            feed.querySelector('[data-retry-history]').onclick = loadHistory;
+          }
+        });
     }
 
 
