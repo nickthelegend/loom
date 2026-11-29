@@ -5,7 +5,7 @@ description: Share Loom chats, inspect presence, move conversations, manage chat
 
 # Collaborate through Loom
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 Choose the smallest access the user requested: a read-only chat link, a live guest
 in one chat, or team membership/project sharing. Run from the intended project.
@@ -67,6 +67,40 @@ local paths and worker credentials. It does not grant live chat access.
 Anyone with the link who can reach the daemon can read that chat.
 Do not assume a localhost link works for a remote teammate; use established access.
 Review chat contents for credentials before sharing.
+
+## Share changes and pass context
+
+```sh
+loom share --changes --chat CHAT_ID --expiry 1d --notify-first-open --json
+loom share --review @LOGIN --chat CHAT_ID --expiry 1d --json
+loom pass @LOGIN --chat CHAT_ID --note "Parser fix is ready for review" --expiry 1d --json
+loom team standup --since 1d
+```
+
+`--passcode CODE` optionally protects read-only shares and passes. Changes are
+snapshots, not a live filesystem. Share lists include successful opens and the
+last-opened time. Visitors' comments and verdicts are annotations, never agent input.
+`share --review` and pass send a teammate mention; use them only when that recipient
+and notification are requested. Pass includes a summary, branch and open questions.
+Standup is local unless `--post slack|discord` is supplied; posting sends to the
+configured bridge. Live guests can follow the owner's scroll and file preview
+only within their shared chat.
+
+## Repository libraries
+
+```sh
+loom shared templates list
+loom shared templates publish parser-review
+loom shared templates render parser-review --values '{"file":"src/parser.ts"}'
+loom shared recipes list
+loom shared recipes publish parser-fix
+loom shared recipes run parser-fix
+```
+
+Publish writes `.loom/shared/templates/NAME.md` or `.loom/shared/recipes/NAME.json`;
+it does not commit or push. Review those specific files before deliberately adding
+them to the repo; keep other private `.loom` data ignored. Shared recipes start
+work only on an explicit run and require their fleet entries to exist locally.
 
 ## Live guests
 
@@ -174,6 +208,31 @@ changes and `loom git:push` scans outgoing commit diffs. Both expose
 do not use it as an automatic retry for a secret finding. Inspect and remove the
 credential first, without printing it.
 
+## Review inbox and commit checks
+
+```sh
+loom review:inbox
+loom review:summary --chat CHAT_ID
+loom review:summary --run RUN_ID
+loom blame src/parser.ts:42
+loom git:verify
+loom git:verify --command "npm test"
+loom git:verify --run
+loom git:split
+loom review:pr PR_NUMBER_OR_URL codex --no-wait
+```
+
+Inbox includes unreviewed chat/run changes across accessible projects. Summaries
+and blame use recorded changes. Verification is opt-in, defaults to ten minutes
+when configured, and holds commits on failure; an empty `--command` disables it.
+`git:verify --send-to-agent --agent ID` sends the last failure to that agent.
+Split proposes groups offline; `--model MODEL_ID` opts into model grouping and
+`--apply` commits the groups. Inspect groups and commit scope first.
+`git:resolve --agent ID` starts conflict work; `--run RUN_ID` or `--branch BRANCH`
+can prepare an Apply/landing conflict. Review the result before committing.
+PR review handles GitHub and GitLab, starts read-only reviewers and leaves comment
+drafts for the user to post; `--no-wait` returns the review ID immediately.
+
 ## Search and audit
 
 ```sh
@@ -195,4 +254,4 @@ An empty result is not proof that another scoped account has no activity.
 
 If access fails, inspect the role, expiry, network reachability, and team selection.
 Never broaden permissions to fix a missing chat. Never paste tokens into prompts,
-commit `.loom/`, or forcibly restart while someone's turns run.
+commit private `.loom/` state, or forcibly restart while someone's turns run.

@@ -28,6 +28,7 @@ import { DaemonClient } from "../src/daemon/client.js";
 import { LoomDaemon } from "../src/daemon/server.js";
 import type { LoomEvent, ProjectStatus, RouteState } from "../src/types.js";
 import { makeProjectDir, tmpDir, waitUntil } from "./helpers.js";
+import { VERSION } from "../src/version.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(root, "src", "cli", "index.ts");
@@ -180,6 +181,7 @@ function mount(hash: string, rewrite?: (p: string, json: Record<string, unknown>
       } as unknown as typeof window.WebSocket;
       window.localStorage.setItem("loomClientToken", clientToken);
       window.localStorage.setItem("loomDevMode", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.confirm = () => true;
     },
   });

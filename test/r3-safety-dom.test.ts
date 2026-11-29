@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -43,6 +44,7 @@ function mount(desktop = true) {
       w.fetch = ((input: string, init?: RequestInit) => closed ? never : fetch(new URL(String(input), base), init).then(r => closed ? never : r)) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1"); w.confirm = () => true;
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
     },
   });
   mounted.push(() => { closed = true; sockets.forEach(s => { s.on("error", () => {}); s.close(); }); dom.window.close(); });

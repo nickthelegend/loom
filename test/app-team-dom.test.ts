@@ -10,6 +10,7 @@
  * shows it — the titles decrypted on her side, never sent to the hub in clear.
  */
 
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -142,6 +143,7 @@ function mount({ desktop = true } = {}): Mounted {
       } as unknown as typeof window.WebSocket;
       window.localStorage.setItem("loomClientToken", adminToken);
       window.localStorage.setItem("loomSetupSeen", "1"); // the first-run dialog would cover the page
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       // Remove asks first; jsdom has no dialogs, and a test always means yes
       window.confirm = () => true;
     },

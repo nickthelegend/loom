@@ -8,6 +8,7 @@
  * and records what the page POSTs back.
  */
 
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -85,6 +86,7 @@ function mount(brain?: typeof BRAIN): Mounted {
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.scrollTo = () => {};
       window.HTMLElement.prototype.scrollTo = () => {};
       window.HTMLElement.prototype.scrollIntoView = () => {};

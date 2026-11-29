@@ -1,7 +1,7 @@
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { createServer, type Server } from "node:http";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { LoomDaemon } from "../src/daemon/server.js";
 import { DaemonClient } from "../src/daemon/client.js";
 import { APP_HTML } from "../src/daemon/app-page.js";
@@ -9,6 +9,10 @@ import { readDaemonConfig, writeDaemonConfig } from "../src/core/registry.js";
 import { makeProjectDir, tmpDir, waitUntil } from "./helpers.js";
 import fs from "node:fs";
 import path from "node:path";
+
+// These release-transition fixtures deliberately exercise the fixed 2.1.0 baseline.
+// The installed release and its highlights are checked separately in release.test.ts.
+vi.mock("../src/version.js", () => ({ VERSION: "2.1.0" }));
 
 let daemon: LoomDaemon, client: DaemonClient, project: string, token: string, provider: Server, providerUrl: string;
 const mounted: Array<{ dom: JSDOM; errors: string[]; close: () => void }> = [];

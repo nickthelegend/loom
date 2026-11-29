@@ -15,6 +15,7 @@
  * developer is running, and the loser serves someone a stale app.
  */
 
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -225,6 +226,7 @@ function mount({
       if (!simple) window.localStorage.setItem("loomDevMode", "1");
       // the first-run Setup dialog opens 400ms in and covers whatever a test is clicking
       if (!firstRun) window.localStorage.setItem("loomSetupSeen", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
     },
   });
 

@@ -12,6 +12,7 @@
  * from the thread, the Fleet tab, and the status bar's git delivery toggle.
  */
 
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -189,6 +190,7 @@ function mount({ desktop = true, hash = "", chat = "", pid = projectId } = {}): 
       window.localStorage.setItem("loomDevMode", "1");
       // the first-run setup dialog is a modal, and shortcuts rightly defer to it
       window.localStorage.setItem("loomSetupSeen", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       if (chat) window.localStorage.setItem(`loomChat:${pid}`, chat);
       window.confirm = () => true;
     },

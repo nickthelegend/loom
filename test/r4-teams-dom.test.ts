@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,6 +57,7 @@ function mount(guestMode = false) {
       }) as typeof w.fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", guestMode ? guest : token); if (guestMode) w.localStorage.setItem("loomGuest", "1"); w.localStorage.setItem("loomDevMode", "1"); w.localStorage.setItem("loomSetupSeen", "1"); w.confirm = () => true;
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       Object.defineProperty(w.navigator, "clipboard", { value: { writeText: async () => {} } });
     } });
   const q = (s: string) => dom.window.document.querySelector(s) as HTMLElement | null;

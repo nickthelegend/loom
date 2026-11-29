@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { LoomDaemon } from "../src/daemon/server.js";
 import { DaemonClient } from "../src/daemon/client.js";
 import { readDaemonConfig, writeDaemonConfig, readProjectConfig } from "../src/core/registry.js";
@@ -10,6 +10,10 @@ import { demoMemory } from "../src/core/help/scenarios.js";
 import { readModelRouting } from "../src/core/model-routing-settings.js";
 import { tmpDir, makeProjectDir, waitUntil } from "./helpers.js";
 import { waitForLesson } from "../src/cli/r4-onboard.js";
+
+// These release-transition fixtures deliberately exercise the fixed 2.1.0 baseline.
+// The installed release and its highlights are checked separately in release.test.ts.
+vi.mock("../src/version.js", () => ({ VERSION: "2.1.0" }));
 
 let daemon: LoomDaemon, client: DaemonClient, pid: string, dir: string, owner: string, scoped: string;
 let provider: Server, providerUrl: string;

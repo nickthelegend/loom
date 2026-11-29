@@ -8,6 +8,7 @@
  * run, the confirm, and the POST that starts it.
  */
 
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -85,6 +86,7 @@ function mount(status: Record<string, unknown>): Mounted {
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.scrollTo = () => {};
       window.HTMLElement.prototype.scrollTo = () => {};
       window.HTMLElement.prototype.scrollIntoView = () => {};

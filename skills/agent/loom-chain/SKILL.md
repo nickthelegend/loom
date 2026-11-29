@@ -5,7 +5,7 @@ description: Run and merge Loom goals sequentially across several projects with 
 
 # Chain goals across projects
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 A chain starts one orchestra per line, waits for it, scans its diff for secrets,
 and merges it into that project's branch before starting the next line.
@@ -61,6 +61,12 @@ not a failing exit. Preflight does not reject all untracked-file collisions.
 Inspect git status yourself, and do not discard or stash someone else's work blindly.
 Initialize an intended new project from its folder with `loom init --gitignore`.
 An access warning is not permission to switch an agent to bypass.
+
+For a 2.2 run that needs attention, inspect `loom inbox --json` or
+`loom mission --json`. In its project, `loom orchestra:report RUN_ID --md report.md`
+saves the result, and `loom wait RUN_ID --timeout 600 --json` waits without
+starting replacement work. These are separate commands: chain `--check` still
+means preflight, not Orchestra's worker done-check command.
 
 ## Execute and capture results
 

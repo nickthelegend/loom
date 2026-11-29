@@ -5,7 +5,7 @@ description: Run Loom setup and CLI installs, collect triage diagnostics, and ma
 
 # Keep Loom healthy
 
-Require Loom ≥ 2.1.0.
+Require Loom ≥ 2.2.0.
 
 Start with observations. A daemon serves multiple projects and clients, so a
 restart or global limit change affects more than the current task.
@@ -57,6 +57,47 @@ Top reports the machine, daemon, limits, and process groups with memory/CPU.
 It covers processes Loom started and their descendants, not every process on the host.
 Use `loom top --watch` for a human view refreshing every two seconds.
 Use `--json` for a single snapshot; combining watch and JSON does not stream snapshots.
+
+## Reliability, speed and attention
+
+```sh
+loom ready --json
+loom insights tools --json
+loom insights latency --agent AGENT_ID --since 7d --json
+loom insights approvals --json
+loom insights errors --json
+loom insights compare --period 7d --json
+loom insights files --json
+loom insights hours --csv
+loom events --type run_complete --agent AGENT_ID --since 7d --limit 100 --json
+loom alerts list
+loom alerts add "finish_rate < 70% over 20 turns"
+loom inbox --json
+loom mission --json
+```
+
+Insights accept `--agent` and `--since`; `--period` sets the comparison window.
+Only hours supports CSV. Missing durations/prices remain unmeasured or unknown.
+Events pages are newest first; use `--before EVENT_ID` for the next page (limit 1–500).
+Alerts also support turn_minutes, errors_per_hour and queue_depth expressions;
+`alerts pause|resume|test|remove ID` manages a returned rule. Test evaluates it.
+Use `loom mcp:log --limit 100` (optionally `--project`) for attributed tool calls.
+
+## Phone reports and notifications
+
+```sh
+loom phone now
+loom phone brief PROJECT_ID
+loom phone quiet --device DEVICE_ID
+loom phone notify PROJECT_ID CHAT_ID needs-you --device DEVICE_ID
+```
+
+Use a paired-device ID from `loom clients` and a project ID from `loom projects`.
+Now reports this daemon's work; the phone combines reports across its paired computers.
+Quiet `--set JSON` replaces settings with enabled, start, end, timeZone,
+allowApprovals and snoozeUntil fields. Owner devices share preferences; scoped
+pairings stay isolated. Notify levels are all, needs-you or none; muting messages
+still allows approvals. These controls do not pause automation.
 
 ## Bound concurrent work
 

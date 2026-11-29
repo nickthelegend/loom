@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -48,6 +49,7 @@ function mount() {
       w.fetch = ((input: string, init?: RequestInit) => closed ? new Promise(() => {}) : fetch(new URL(input, client.baseUrl), init).then(r => closed ? new Promise<Response>(() => {}) : r)) as typeof fetch;
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token); w.localStorage.setItem("loomDevMode", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.prompt = () => answer;
       Object.defineProperty(w.navigator, "clipboard", { value: { writeText: async (s: string) => { copied = s; } } });
     },

@@ -9,6 +9,7 @@
  * be framed is said to refuse, not left as a white rectangle.
  */
 
+import { VERSION } from "../src/version.js";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -95,6 +96,7 @@ function mount(pid: string, stub?: (pathname: string) => Promise<Response> | nul
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       if (options.webview !== undefined) (window as unknown as { loomNative: unknown }).loomNative = { webview: options.webview };
       if (options.history) window.localStorage.setItem(`loomBrowHistory:${pid}:${options.pane || "main"}`, options.history);
       window.scrollTo = () => {};

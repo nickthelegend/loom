@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -53,6 +54,7 @@ function mount(token = phone) {
       w.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof w.WebSocket;
       w.localStorage.setItem("loomClientToken", token);
       w.localStorage.setItem("loomDevMode", "1");
+      w.localStorage.setItem("loomReleaseSeen", VERSION);
       w.confirm = () => true;
     },
   });

@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version.js";
 import fs from "node:fs";
 import path from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -47,6 +48,7 @@ function mount() {
       }) as typeof window.fetch;
       window.WebSocket = class extends WebSocket { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); sockets.push(this); } } as unknown as typeof window.WebSocket;
       window.localStorage.setItem("loomClientToken", token); window.localStorage.setItem("loomDevMode", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
       window.URL.createObjectURL = ((blob: Blob) => { downloads.push(blob); return "blob:r3"; }) as typeof window.URL.createObjectURL;
       window.URL.revokeObjectURL = () => {};
       window.HTMLAnchorElement.prototype.click = () => {};

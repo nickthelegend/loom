@@ -4,8 +4,9 @@
 [![npm](https://img.shields.io/npm/v/@loompad/cli)](https://www.npmjs.com/package/@loompad/cli)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> **Loom 2.1 is here.** Orchestra plan previews, task retries and saved recipes; model routing
-> controls, memory review, offline phone sending, and more ways to work with your team.
+> **Loom 2.2 is here.** Run the crew without watching it: live Orchestra controls,
+> a review inbox, spending limits and smarter triggers; searchable help, a Brain you can ask,
+> and Mission control and Phone Now to keep up with work across projects.
 > Try it with no agents and no keys:
 >
 > ```bash
@@ -13,7 +14,7 @@
 > ```
 >
 > [loompad.tech](https://loompad.tech) · [download](https://loompad.tech/download) ·
-> [phone app](https://loompad.tech/mobile) · [what's new](docs/release-notes/v2.1.0.md) ·
+> [phone app](https://loompad.tech/mobile) · [what's new](docs/release-notes/v2.2.0.md) ·
 > [how 2.0 was chosen](docs/v2/LOOM-2.md)
 
 **The shared-memory layer for AI dev environments.** Every coding agent — Claude Code,

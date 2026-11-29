@@ -8,7 +8,7 @@ description: Drive Loom's local agents, demo, bundled skills, MCP connections, s
 Loom is a local-first control plane: one daemon drives installed agent CLIs,
 ACP agents, and model endpoints. Projects share memory across agent sessions.
 The app, CLI, phone, bridges, and teams talk to that daemon.
-Require Loom ≥ 2.1.0. Run project commands from the intended project folder.
+Require Loom ≥ 2.2.0. Run project commands from the intended project folder.
 Use discovered agent IDs; the examples assume those agents exist.
 
 ## Establish context
@@ -80,13 +80,35 @@ loom alias rm inspect-turn
 loom completion bash
 ```
 
-Starter choices are web, node and library. They do not overwrite existing files,
+Starter choices are web, node, library, api, cli, static and python; `--template`
+also accepts a directory or Git URL. They do not overwrite existing files,
 install dependencies or start servers. Config validation reads `.loom/config.json`
 on disk, even if the daemon still holds the last good configuration.
 Aliases store literal argument lists; extra invocation arguments are appended.
 Built-ins take precedence and cycles are rejected. Alias management is owner-only.
 Completion also accepts zsh and fish; source its output in the matching shell for
 commands, subcommands, options and user aliases without starting a daemon.
+
+## Help, readiness and examples
+
+```sh
+loom guide
+loom guide brain
+loom whatsnew
+loom ready --json
+loom ready --fix --json
+loom tutorial --resume
+loom try --no-open --scenario review
+loom examples
+loom examples install EXAMPLE_NAME
+loom providers:guide
+```
+
+Guide reads or searches bundled offline help. Ready inspects the current project;
+`--fix` adds missing instructions and ignore rules. Tutorial uses offline Demo
+agents; `--resume` keeps lesson progress. Try scenarios are fleet, review and memory.
+Read the examples listing before installing; existing examples are preserved and
+example triggers start disabled. Provider setup is interactive and tests the key.
 
 ## Connect Loom tools
 
@@ -156,6 +178,26 @@ Queued sends follow their own dispatch receipt. Timing out leaves work running.
 use it deliberately when old context is unnecessary, not as a routine retry.
 `loom log -n 40` reads recent events; `loom log --follow` follows activity.
 
+## Wait, call an API, or draft a skill
+
+```sh
+loom wait CHAT_OR_RUN_ID --timeout 600 --json
+loom api GET /api/help
+loom api GET /ready --project PROJECT_ID
+loom skill:from-chat CHAT_ID parser-workflow
+loom skill:lint /path/to/parser-workflow
+```
+
+Wait observes a chat becoming idle or a run settling; it does not identify a
+particular send receipt. Exit codes are 0 success, 1 failure, 2 needs-you and 124
+timeout. `--json` emits one object; `--project` selects a project and the default
+wait is 300 seconds. Timeouts leave work running.
+API prints JSON and exits nonzero on HTTP errors. `--project` prefixes
+`/api/projects/PROJECT_ID`; `--data '{"key":"value"}'` or `--data @request.json`
+supplies JSON for an authorized write. Use actual documented routes and IDs.
+Skill drafting accepts `--project` and creates a disabled editable skill from a
+finished chat. Review its instructions and lint it before enabling it.
+
 ## Chats and shared context
 
 `loom chat` opens the interactive shared thread. Its `/help` lists chat commands;
@@ -221,6 +263,60 @@ restoring stale entries. `loom brain:history MEMORY_ID --revert EVENT_ID` restor
 the state after that event. Review suggestions before
 `loom brain:merge KEEP_ID OTHER_ID --text "Reviewed merged wording"`; it archives
 the other memory and keeps both histories.
+
+## Ask, tag and reuse knowledge
+
+```sh
+loom brain:ask "How do we test the parser?" --chat main --tag parser
+loom brain:tag MEMORY_ID parser tests
+loom brain:search "parser" --tag parser
+loom brain:list --tag parser --sort usage
+loom brain:add "Keep parser changes inside src/parser" --paths "src/parser/**"
+loom brain:inbox
+loom brain:inbox edit PROPOSAL_ID --text "Reviewed wording"
+loom brain:inbox approve PROPOSAL_ID
+loom brain:pack save parser --tag parser --file parser-pack.json
+loom brain:pack install parser-pack.json
+loom brain:stats
+loom brain:feedback MEMORY_ID helpful --injection EVENT_ID
+loom brain:sources add "docs/**/*.md"
+loom brain:diff --since 7d
+loom brain:teach --tests "npm test" --conventions "Use TypeScript" --avoid "generated files"
+```
+
+Ask uses offline ranking and cites memories; `--helper` opts into the configured
+helper model. Tags also filter `brain:export`; list sorting accepts usage or newest.
+`--paths` takes comma-separated globs and restricts eligible briefing matches.
+`brain:inbox --review on|off` configures review before saving; edit leaves a proposal
+pending, approve saves it, and reject discards the proposal. This is the project
+inbox, separate from team memory review.
+Packs support list and `rm NAME`; removal removes the installed pack's memories.
+Install also accepts a public URL and preserves lower trust and memory scopes.
+Feedback accepts helpful or wrong with the injection event from `brain:why`;
+wrong sends the memory to review. Sources support list, rm and refresh; add/rm/refresh
+require the quoted document glob. Indexed chunks are read-only. Teach also accepts
+`--chat`; supply answers as flags outside an interactive terminal.
+
+## Workspace and chat organization
+
+```sh
+loom mission --json
+loom inbox --json
+loom notes --project PROJECT_ID --json
+loom notes --project PROJECT_ID --file notes.md
+loom chat-files --chat main --json
+loom chat:archive CHAT_ID
+loom chat:archive CHAT_ID --restore
+loom chat:label CHAT_ID parser urgent
+loom catchup CHAT_ID --json
+```
+
+Mission lists running chats; inbox lists work needing a person across accessible
+projects. Notes writes replace the text with revision checks; use either `--set`
+or `--file` (`-` reads stdin). Chat-files also accepts `--project`.
+Labels replace the chat's labels; no labels clears them. Catchup is offline by
+default; `--since EVENT_ID` chooses the starting event and `--model provider/model`
+opts into a helper. Archive preserves the chat for restoration.
 
 ## Saved prompts and exports
 

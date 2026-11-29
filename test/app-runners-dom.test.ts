@@ -10,6 +10,7 @@
  * team-phase5.test.ts's job — and records what the page asks for.
  */
 
+import { VERSION } from "../src/version.js";
 import { JSDOM, VirtualConsole } from "jsdom";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -185,6 +186,7 @@ function mount(): Mounted {
       window.localStorage.setItem("loomClientToken", adminToken);
       // these exercise Developer mode's tools (Orchestra, Crew, the panel, the graph)
       window.localStorage.setItem("loomDevMode", "1");
+      window.localStorage.setItem("loomReleaseSeen", VERSION);
     },
   });
   const m: Mounted = {
