@@ -14,6 +14,7 @@ import { chunk } from "../src/daemon/chat-bridge.js";
 import { DaemonClient } from "../src/daemon/client.js";
 import { LoomDaemon } from "../src/daemon/server.js";
 import { makeProjectDir, tmpDir, waitUntil } from "./helpers.js";
+import { VERSION } from "../src/version.js";
 
 describe("chunk", () => {
   it("splits long replies on line breaks, under the platform's limit", () => {
@@ -373,6 +374,7 @@ describe("bridges on a real daemon", () => {
         window.localStorage.setItem("loomClientToken", admin);
         window.localStorage.setItem("loomSetupSeen", "1");
         window.localStorage.setItem("loomDevMode", "1");
+        window.localStorage.setItem("loomReleaseSeen", VERSION);
       },
     });
     const doc = dom.window.document;
