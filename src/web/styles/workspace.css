@@ -720,8 +720,8 @@
   .homehead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:4px}
   .hgreet{font-size:26px;font-weight:650;letter-spacing:-.02em;color:var(--foreground)}
   .hsub{font-size:13px;color:var(--muted-foreground);margin-top:2px}
-  .homegrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
-  @media (max-width:980px){.homegrid{grid-template-columns:minmax(0,1fr)}}
+  .homegrid,.r4-onboarding-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
+  @media (max-width:980px){.homegrid,.r4-onboarding-grid{grid-template-columns:minmax(0,1fr)}}
   .hcol{display:flex;flex-direction:column;gap:16px}
   .hcard{border:1px solid var(--border);border-radius:16px;background:var(--card);padding:16px 18px}
   .hct{font-size:14px;font-weight:600;color:var(--foreground)}
@@ -771,3 +771,27 @@
   #gitreview input,#gitreview select{width:100%;box-sizing:border-box;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:6px;padding:6px;font:inherit}
   #gitreview .btn{margin-bottom:6px}
   #gitreview textarea{max-height:none;min-height:180px;resize:vertical}
+
+/* Workspace fields share the app palette, including native select popups. */
+:root{color-scheme:light}
+.dark{color-scheme:dark}
+:where(.r4-panel, .r4-team-body, .phone-tools, [data-standup]) :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),select,textarea){font:inherit;color:var(--foreground);background:var(--background);border:1px solid var(--input);border-radius:var(--radius);padding:8px;min-width:0;max-width:100%}
+:where(.r4-panel, .r4-team-body, .phone-tools, [data-standup]) :where(input:focus-visible,select:focus-visible,textarea:focus-visible){outline:2px solid var(--ring);outline-offset:2px}
+[data-policy],[data-env-form]{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;padding:12px 0}
+[data-policy] label,[data-env-form] label{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+[data-policy] .sgrouph{grid-column:1/-1}
+.r4-panel [role=tab][aria-selected=true]{background:var(--accent);color:var(--accent-foreground)}
+.dshell.home-active{grid-template-columns:var(--sbw) minmax(0,1fr)}
+.dshell.home-active .rail{display:none}
+.tabstrip{flex-wrap:nowrap}
+#tabsbox{display:flex;min-width:0;flex:1;align-self:stretch;align-items:flex-end}
+#tabsbox .tab .tl{display:inline}
+#tabsbox .tab.icon-only .tl{display:none}
+#tabsbox .tab[hidden]{display:none}
+.tabstrip>.spacer{display:none}
+#tabsbox .tab{flex-shrink:0}
+.tabstrip>#sharemenu,.tabstrip>.iconbtn{flex-shrink:0}
+.chat-cost-menu{padding:4px 16px;color:var(--muted-foreground);font-size:12px}
+.chat-cost-menu details[open]{padding-bottom:8px}
+:root:not(.dark) .lart-trophy{background-color:transparent;box-shadow:none;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2084%2084%22%3E%3Cpath%20d%3D%22M25%2020H15v8c0%2012%2010%2018%2020%2018m24-26h10v8c0%2012-10%2018-20%2018%22%20fill%3D%22none%22%20stroke%3D%22%23b77912%22%20stroke-width%3D%225%22/%3E%3Cpath%20d%3D%22M24%2015h36v17c0%2012-8%2019-18%2019s-18-7-18-19z%22%20fill%3D%22%23e9ae32%22/%3E%3Cpath%20d%3D%22M30%2018h8v23c-5-3-8-8-8-14z%22%20fill%3D%22%23ffe39b%22/%3E%3Cpath%20d%3D%22M39%2050h6v12h-6zM29%2061h26v8H29z%22%20fill%3D%22%23b77912%22/%3E%3Cpath%20d%3D%22m47%2042%2010%202-3%2017-6-5-6%203z%22%20fill%3D%22%23d65c52%22/%3E%3C/svg%3E")}
+#toast.show:has(button){pointer-events:auto;z-index:10001;display:flex;align-items:center;gap:12px}

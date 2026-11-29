@@ -56,10 +56,10 @@ it('mission opens from Home and palette, streams cards and steers/stops the real
   await waitUntil(() => !!w.document.querySelector('[data-row]'));
   expect(w.document.querySelector('.r4-home-mission')!.textContent).toContain('Alpha workspace');
   click(w, '[data-home]'); await palette(w, 'Mission control');
-  await waitUntil(() => !!w.document.querySelector('#r4-panel [data-steer]'));
-  const input = w.document.querySelector<HTMLInputElement>('#r4-panel input')!; input.value = 'new direction'; click(w, '#r4-panel [data-steer]');
+  await waitUntil(() => !!w.document.querySelector('.r4-home-mission [data-steer]'));
+  const input = w.document.querySelector<HTMLInputElement>('.r4-home-mission input')!; input.value = 'new direction'; click(w, '.r4-home-mission [data-steer]');
   await waitUntil(async () => (await client.events(a)).events.some(e => e.payload.steer === true));
-  click(w, '#r4-panel [data-stop]'); await waitUntil(async () => !(await client.workspace.mission()).chats.length);
+  click(w, '.r4-home-mission [data-stop]'); await waitUntil(async () => !(await client.workspace.mission()).chats.length);
   expect(m.errors).toEqual([]);
 });
 it('inbox keyboard triage dismisses a failed turn and shows a sidebar badge', async () => {
@@ -108,7 +108,8 @@ it('custom themes preview, cancel and persist validated JSON without injecting C
   expect(JSON.parse(w.localStorage.getItem('loomR4Theme')!).name).toBe('Midnight'); expect(m.errors).toEqual([]);
 });
 it('sidebar organisation persists pinning and sections and follows a second window', async () => {
-  const m = mount(), second = mount('#p/' + b), w = m.window; await waitUntil(() => !!w.document.querySelector('[data-r4-organise]')); click(w, '[data-r4-organise]');
+  const m = mount(), second = mount('#p/' + b), w = m.window; await waitUntil(() => !!w.document.querySelector('#addproj')); click(w, '#addproj');
+  const organise = Array.from(w.document.querySelectorAll<HTMLElement>('#loommenu button')).find(b => b.textContent?.includes('Organise projects')); expect(organise).toBeTruthy(); organise!.click();
   await waitUntil(() => !!w.document.querySelector('[data-add]')); click(w, '[data-add]');
   const name = w.document.querySelector<HTMLInputElement>('[data-section]')!; name.value = 'Work'; name.dispatchEvent(new w.Event('input'));
   const row = w.document.querySelector<HTMLElement>('[data-project="' + a + '"]')!; const pin = row.querySelector<HTMLInputElement>('input')!; pin.checked = true; pin.dispatchEvent(new w.Event('change'));
@@ -143,7 +144,7 @@ it('chat files show metadata, copy paths and jump to the originating message', a
 
 it('project drag order and collapsible sections survive a second window refresh', async () => {
   const m = mount(), w = m.window;
-  await waitUntil(() => !!w.document.querySelector('[data-r4-organise]'));
+  await waitUntil(() => !!w.document.querySelector('#addproj'));
   const request = (method: string, body?: unknown) => fetch(base + '/api/workspace', { method, headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(r => r.json());
   const current = await request('GET');
   await request('PUT', { revision: current.revision, sidebar: { sections: [{ id: 'team', name: 'Team', collapsed: false }], projects: [{ id: a, pinned: false, section: 'team' }, { id: b, pinned: false, section: 'team' }] } });

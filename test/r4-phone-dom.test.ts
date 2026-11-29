@@ -38,14 +38,15 @@ function mount(auth = token, timezone?: string) {
   } });
   return { window: dom.window, errors, close() { closed = true; for (const socket of sockets) { socket.removeAllListeners(); socket.on("error", () => {}); socket.terminate(); } dom.window.close(); } };
 }
-it("mounts real Now, persists quiet hours and chat level, escapes row data, and inserts editable quick replies", async () => {
+it("mounts Phone & notifications, persists quiet hours and chat level, escapes row data, and inserts editable quick replies", async () => {
   const mounted = mount(), w = mounted.window, doc = w.document;
   const click = (selector: string) => { const el = doc.querySelector(selector) as HTMLElement | null; expect(el, selector).toBeTruthy(); el!.click(); };
   try {
     await waitUntil(() => !!doc.querySelector("#phone-r4-open") && !!doc.querySelector("#box"));
     await waitUntil(() => !!doc.querySelector("[data-quick-replies] button")); click("[data-quick-replies] button"); expect((doc.querySelector("#box") as HTMLTextAreaElement).value).toBe("Continue");
-    click("#phone-r4-open"); await waitUntil(() => !!doc.querySelector("[data-now-row]"));
-    expect(doc.querySelector("[data-now]")!.textContent).toContain("<script>question</script>"); expect(doc.querySelector("[data-now] script")).toBeNull();
+    click("#phone-r4-open"); await waitUntil(() => !!doc.querySelector("[data-brief]")?.textContent?.includes('<phone & computer>'));
+    expect(doc.querySelector('[data-now]')).toBeNull();
+    expect(doc.querySelector('[data-brief]')!.innerHTML).toContain('&lt;phone &amp; computer&gt;'); expect(doc.querySelector('[data-brief] script')).toBeNull();
     await waitUntil(() => (doc.querySelector('[name="start"]') as HTMLInputElement)?.value === "22:00");
     (doc.querySelector('[name="enabled"]') as HTMLInputElement).checked = true;
     (doc.querySelector('[name="start"]') as HTMLInputElement).value = "21:30";
@@ -54,9 +55,9 @@ it("mounts real Now, persists quiet hours and chat level, escapes row data, and 
     const level = doc.querySelector('[aria-label="Chat notification level"]') as HTMLSelectElement; expect(level).toBeTruthy(); level.value = "none"; level.dispatchEvent(new w.Event("change", { bubbles: true }));
     await waitUntil(async () => { const res = await fetch(`${base}/api/projects/${project}/chats/main/notification-level`, { headers: { authorization: `Bearer ${token}` } }); return (await res.json() as any).level === "none"; });
     (doc.querySelector("[data-replies]") as HTMLTextAreaElement).value = "Explain that\nShip it"; click("[data-save-replies]");
-    const scale = doc.querySelector("[data-scale]") as HTMLSelectElement; scale.value = "1.5"; scale.dispatchEvent(new w.Event("change"));
+    expect(doc.querySelector("[data-scale]")).toBeNull();
     const contrast = doc.querySelector("[data-contrast]") as HTMLInputElement; contrast.checked = true; contrast.dispatchEvent(new w.Event("change"));
-    expect(doc.documentElement.classList.contains("phone-contrast")).toBe(true); expect(doc.documentElement.style.getPropertyValue("--phone-text-scale")).toBe("1.5");
+    expect(doc.documentElement.classList.contains("phone-contrast")).toBe(true); expect(doc.documentElement.style.getPropertyValue("--phone-text-scale")).toBe("1");
     expect(JSON.parse(w.localStorage.getItem("loom.phone-r4")!).replies).toEqual(["Explain that", "Ship it"]);
     click("[data-close]"); await waitUntil(() => doc.querySelector("[data-quick-replies] button")?.textContent === "Explain that");
     expect(mounted.errors).toEqual([]);

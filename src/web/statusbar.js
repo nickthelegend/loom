@@ -1,4 +1,5 @@
 /** Browser statusbar module. See README.md for ownership and startup. */
+
 import { openConnectPhone } from './connect-phone.js';
 import { api } from './connection.js';
 import { clog } from './console.js';
@@ -8,6 +9,8 @@ import { announce,toast,updateAmbient } from './notifications.js';
 import { openSettingsModal } from './settings.js';
 import { state } from './state.js';
 import { railOpen,toggleRail } from './layout.js';
+
+export function needsYou(p){ return !!(p && (p.needsInput || p.route?.status === 'waiting_human' || p.orchestra?.status === 'waiting_human' || p.activeRun?.status === 'waiting_human')); }
 
 
   // ---- git delivery (per project; the status bar's toggle) -----------------
@@ -122,9 +125,9 @@ import { railOpen,toggleRail } from './layout.js';
     var busy = 0, total = 0;
     (state.projects || []).forEach(function(pr){
       total += pr.costUsd > 0 ? pr.costUsd : 0;
-      if ((pr.agents || []).some(function(a){ return a.busy; }) || (pr.activity || []).length) busy++;
+      if (!needsYou(pr) && (pr.status === "working" || (pr.agents || []).some(function(a){ return a.busy; }) || (pr.activity || []).length)) busy++;
     });
-    updateAmbient(busy, (state.projects || []).some(function(pr){ return pr.needsInput; }));
+    updateAmbient(busy, (state.projects || []).some(function(pr){ return needsYou(pr); }));
     var share = p && p.costUsd > 0 && total > 0 ? Math.min(100, Math.round((p.costUsd / total) * 100)) : 0;
     // GitHub connection — the whole PR/Projects/review half rides on gh being
     // logged in, so it lives in the corner you glance at, with a one-click
@@ -175,7 +178,7 @@ import { railOpen,toggleRail } from './layout.js';
       (state.update && state.update.behindRelease
         ? '<button class="sit updready" id="updready" title="Loom ' + esc(state.update.latest) + ' is out — open Updates">' + ICONS.up + " " + esc(state.update.latest) + "</button>"
         : "") +
-      lpSeg +
+      (loomPadEnabled() ? lpSeg : '') +
       branchSeg() +
       gdSeg +
       ghSeg +
@@ -236,10 +239,14 @@ import { railOpen,toggleRail } from './layout.js';
 
   // LoomPad voice-backend health, shown as a pill in the status bar and polled so
   // the demo can see the pad go live the moment the backend starts.
+  var padChecked = false;
+  function loomPadEnabled(){ return localStorage.getItem('loomPadEnabled') === '1' || !!state.loompad?.up; }
   function loadLoomPad(){
-    if (!state.token) return;
+    if (document.hidden || !state.token || (padChecked && !loomPadEnabled())) return;
+    // One discovery check preserves existing pad users without polling everyone.
+    padChecked = true;
     api("/api/loompad/health")
-      .then(function(s){ state.loompad = s; drawStatusbar(); })
+      .then(function(s){ state.loompad = s; if (s.up) localStorage.setItem('loomPadEnabled', '1'); drawStatusbar(); })
       .catch(function(){ state.loompad = { up:false }; drawStatusbar(); });
   }
 
@@ -313,6 +320,7 @@ import { railOpen,toggleRail } from './layout.js';
   // Click the LoomPad pill: is the voice backend up, and how the physical pad
   // reaches it — on your Wi-Fi (LAN) or from anywhere (Tailscale Funnel).
   function openLoomPad(){
+    localStorage.setItem('loomPadEnabled', '1'); loadLoomPad();
     if (document.querySelector(".scrim")) return;
     var scrim = document.createElement("div"); scrim.className = "scrim";
     scrim.innerHTML = '<div class="modal phonemodal lpmodal">' +

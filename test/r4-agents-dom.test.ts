@@ -47,7 +47,10 @@ function mount() {
 it("filters chat labels and archives, escapes chips, and saves labels from the list", async () => {
   const m = mount();
   try {
-    await waitUntil(() => !!m.q('[data-r4-open]')); m.q('[data-r4-open]')!.click();
+    await waitUntil(() => !!m.q('.srow'));
+    m.q('.srow')!.dispatchEvent(new m.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const sessions = Array.from(m.w.document.querySelectorAll<HTMLElement>('#loommenu button')).find(b => b.textContent?.includes('Agents and sessions'));
+    expect(sessions).toBeTruthy(); sessions!.click();
     await waitUntil(() => !!m.q(`[data-row="${chat}"]`));
     expect(m.q(`[data-row="${archived}"]`)).toBeNull(); expect(m.q('[data-chats] img')).toBeNull();
     const filter = m.q('[data-filter]') as HTMLSelectElement; filter.value = "bug"; filter.dispatchEvent(new m.w.Event("change", { bubbles: true }));
@@ -65,7 +68,10 @@ it("filters chat labels and archives, escapes chips, and saves labels from the l
 it("edits settings, duplicates a session, and never renders environment values", async () => {
   const m = mount();
   try {
-    await waitUntil(() => !!m.q('[data-r4-open]')); m.q('[data-r4-open]')!.click(); m.q('[data-tab="agents"]')!.click();
+    await waitUntil(() => !!m.q('.srow'));
+    m.q('.srow')!.dispatchEvent(new m.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const sessions = Array.from(m.w.document.querySelectorAll<HTMLElement>('#loommenu button')).find(b => b.textContent?.includes('Agents and sessions'));
+    expect(sessions).toBeTruthy(); sessions!.click(); m.q('[data-tab="agents"]')!.click();
     await waitUntil(() => !!m.q('[data-policy="execbot"]'));
     const form = m.q('[data-policy="execbot"]') as HTMLFormElement;
     (form.elements.namedItem("maxTurnMinutes") as HTMLInputElement).value = "7";

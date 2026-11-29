@@ -1,8 +1,8 @@
 import { api } from './connection.js';
-import { esc } from './format.js';
+import { esc,money as formatMoney } from './format.js';
 import { state } from './state.js';
 
-const money = n => n == null ? 'unknown' : '$' + Number(n).toFixed(4);
+const money = n => Number.isFinite(n) ? formatMoney(n) : '—';
 const base = pid => '/api/projects/' + encodeURIComponent(pid);
 const field = (name, label, value, type = 'text') => '<label class="mrlabel">' + esc(label) + '<input data-r4="' + esc(name) + '" type="' + esc(type) + '" value="' + esc(value) + '"></label>';
 const fail = (el, e) => { el.textContent = e.message || String(e); };
@@ -149,7 +149,7 @@ export function installCostUI(){
       }
       return;
     }
-    if (el) el.remove(); el = document.createElement('div'); el.dataset.costPanel = key; el.dataset.context = id; el.dataset.agent = String(state.selected); if (key === 'chat') target.insertAdjacentElement('afterend', el); else host.appendChild(el);
+    if (el) el.remove(); el = document.createElement('div'); el.classList.add('devonly'); el.dataset.costPanel = key; el.dataset.context = id; el.dataset.agent = String(state.selected); if (key === 'chat') target.insertAdjacentElement('afterend', el); else host.appendChild(el);
     if (key === 'chat') scheduleChatCosts(el, state.pid, state.chat || 'main');
     else Promise.resolve(render(el, state.pid, state.chat || 'main')).catch(e => fail(el, e));
   }
@@ -169,7 +169,7 @@ export function installCostUI(){
       });
     }
     mount('#obusage:has(table)', 'usage', (el, pid) => renderCostUsage(el, pid));
-    mount('#chat-totals', 'chat', renderChatCosts);
+    mount('#chat-cost-tools', 'chat', renderChatCosts);
     mount('#cmenu:has(#cfagent)', 'fleet', el => renderFleetSuggestion(el));
     mount('#cmenu.picker:has(#cmsearch)', 'compare', el => renderCompare(el));
     const chip = document.querySelector('[data-cost-panel="chat"] .ctxm:not([hidden])'), composer = document.querySelector('#cform .crow');
@@ -180,6 +180,7 @@ export function installCostUI(){
       else if (old.textContent !== chip.textContent) old.textContent = chip.textContent;
     }
   }
-  const observer = new MutationObserver(queueRefresh);
-  observer.observe(document.body, { subtree: true, childList: true }); refresh();
+  document.addEventListener('loom:surface', queueRefresh);
+
+  refresh();
 }

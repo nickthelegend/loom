@@ -1,4 +1,7 @@
 /** Browser home module. See README.md for ownership and startup. */
+import { maybeQuickSend } from './workspace-r4/index.js';
+
+import { needsYou } from './statusbar.js';
 import { projectPresenceHtml } from './sharing.js';
 import { api,clearTimers,logout } from './connection.js';
 import { esc,money } from './format.js';
@@ -18,7 +21,7 @@ import { THEME_BTN,bindTheme } from './theme.js';
       '<span class="spacer"></span>' + THEME_BTN +
       '<button id="unpair" class="iconbtn" title="unpair this device">' + ICONS.unpair + "</button></header>" +
       '<main id="list">' + LOADER + "</main>";
-    bindTheme();
+    bindTheme(); maybeQuickSend();
     document.getElementById("unpair").onclick = logout;
     function refresh(){
       api("/api/projects").then(function(j){
@@ -31,13 +34,13 @@ import { THEME_BTN,bindTheme } from './theme.js';
           // working: an agent mid-turn, or an orchestra / crew / council / shift / review in flight (#296)
           var working = (p.agents || []).filter(function(a){ return a.busy; }).map(function(a){ return a.id; }).concat(p.activity || []);
           return '<div class="card" data-id="' + esc(p.id) + '">' +
-            '<div class="row1"><span class="dot' + (p.needsInput ? " hot" : working.length ? " work" : "") + '"' + (working.length ? ' title="working: ' + esc(working.join(", ")) + '"' : "") + '></span>' +
+            '<div class="row1"><span class="dot' + (needsYou(p) ? " hot" : working.length ? " work" : "") + '"' + (working.length ? ' title="working: ' + esc(working.join(", ")) + '"' : "") + '></span>' +
             '<span class="nm">' + esc(p.name) + "</span>" + projectPresenceHtml(p.presence) +
             (act ? '<span class="badge live">' + esc(r.name || "route") + " " + (r.current + 1) + "/" + r.steps.length + (r.status === "waiting_human" ? " \u00b7 paused" : "") + "</span>" : "") +
             '</div>' +
             '<div class="row2">baton: ' + esc(p.holder || "\u2014") +
             (p.costUsd > 0 ? " &middot; " + money(p.costUsd) : "") +
-            (p.needsInput ? ' &middot; <span style="color:var(--warn)">needs input</span>' : working.length ? ' &middot; <span class="workingtxt">working: ' + esc(working.join(", ")) + "</span>" : "") + "</div></div>";
+            (needsYou(p) ? ' &middot; <span style="color:var(--warn)">needs you</span>' : working.length ? ' &middot; <span class="workingtxt">working: ' + esc(working.join(", ")) + "</span>" : "") + "</div></div>";
         }).join("");
         Array.prototype.forEach.call(el.querySelectorAll(".card"), function(card){
           card.onclick = function(){ location.hash = "#p/" + card.getAttribute("data-id"); };

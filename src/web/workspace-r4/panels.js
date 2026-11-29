@@ -1,8 +1,8 @@
 import { workspaceRead,WORKSPACE_POLL_MS } from "./poll.js";
 import { api } from '../connection.js';
-import { esc,mdToHtml } from '../format.js';
+import { esc,mdToHtml,money } from '../format.js';
 import { state } from '../state.js';
-import { toast } from '../notifications.js';
+import { toast,askConfirm } from '../notifications.js';
 import { copyText } from '../clipboard.js';
 
 export function chatLink(p, c, event) { return '#p/' + encodeURIComponent(p) + '/c/' + encodeURIComponent(c || 'main') + (event ? '/m/' + event : ''); }
@@ -15,8 +15,9 @@ export function dialog(title, rail) {
   var el = document.createElement('div'); el.id = 'r4-panel'; el.className = rail ? 'r4-rail' : 'scrim';
   el.innerHTML = '<section class="modal r4-panel" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><header class="modalhead">' + esc(title) + '<span class="spacer"></span><button class="btn xs" data-close aria-label="Close">×</button></header><div class="modalbody r4-body"></div></section>';
   var focus = document.activeElement, cleanups = [];
-  function close(){ cleanups.forEach(function(f){ f(); }); el.remove(); if (focus && focus.isConnected) focus.focus(); }
-  function key(e){ if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
+  var closed = false;
+  function close(){ if (closed) return; closed = true; cleanups.forEach(function(f){ f(); }); el.remove(); if (focus && focus.isConnected) focus.focus(); }
+  function key(e){ if (e.key === 'Escape' && !document.querySelector('.cfscrim')) { e.preventDefault(); e.stopPropagation(); close(); } }
   el.closePanel = close; cleanups.push(function(){ document.removeEventListener('keydown', key, true); });
   document.addEventListener('keydown', key, true);
   el.querySelector('[data-close]').onclick = close;
@@ -37,7 +38,7 @@ export function mountMission(body) {
       // A live refresh must not replace an unfinished steer message.
       if (body.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) { signature = ''; return; }
       body.innerHTML = '<div class="r4-grid">' + j.chats.map(function(c, i){
-        return '<article class="r4-card" data-row="' + i + '"><button class="btn ghost" data-open>' + esc(c.projectName + ' · ' + c.title) + '</button><p>' + esc(c.lastLine || 'Working…') + '</p><small><span data-since="' + c.since + '"></span> · ' + (c.costUsd == null ? 'cost not reported' : '$' + c.costUsd.toFixed(4)) + '</small><div class="r4-actions"><button class="btn xs" data-stop>Stop' + (c.stopScope === 'run' ? ' run' : c.stopScope === 'crew' ? ' crew' : '') + '</button><input aria-label="Steer ' + esc(c.title) + '" placeholder="Steer this chat"><button class="btn xs" data-steer>Steer</button></div><span role="status"></span></article>';
+        return '<article class="r4-card" data-row="' + i + '"><button class="btn ghost" data-open>' + esc(c.projectName + ' · ' + c.title) + '</button><p>' + esc(c.lastLine || 'Working…') + '</p><small><span data-since="' + c.since + '"></span> · ' + (Number.isFinite(c.costUsd) ? money(c.costUsd) : '—') + '</small><div class="r4-actions"><button class="btn xs" data-stop>Stop' + (c.stopScope === 'run' ? ' run' : c.stopScope === 'crew' ? ' crew' : '') + '</button><input aria-label="Steer ' + esc(c.title) + '" placeholder="Steer this chat"><button class="btn xs" data-steer>Steer</button></div><span role="status"></span></article>';
       }).join('') + '</div>' + (j.chats.length ? '' : '<p>No chats running.</p>');
       body.querySelectorAll('[data-row]').forEach(function(row){
         var c = j.chats[Number(row.dataset.row)], base = '/api/projects/' + encodeURIComponent(c.project);
@@ -50,7 +51,7 @@ export function mountMission(body) {
             signature = ''; refresh(true);
           }).catch(function(e){ row.querySelector('[role=status]').textContent = e.message; }).finally(function(){ button.disabled = false; });
         }
-        row.querySelector('[data-stop]').onclick = function(){ send('interrupt', { chat: c.chat }, this); };
+        row.querySelector('[data-stop]').onclick = async function(){ if ((c.stopScope === 'run' || c.stopScope === 'crew') && !await askConfirm('Stop this ' + c.stopScope + '?', { ok: 'Stop', danger: true })) return; send('interrupt', { chat: c.chat }, this); };
         row.querySelector('[data-steer]').onclick = function(){ var t = row.querySelector('input').value.trim(); if (t) send('steer', { chat: c.chat, text: t }, this); };
       }); tick();
     }).catch(function(e){ if (!stopped) { signature = ''; body.textContent = e.message; } }).finally(function(){ busy = false; });
@@ -71,7 +72,7 @@ export function openInbox(){
       var sig = JSON.stringify(j.items); if (sig === signature) return;
       if (d.body.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       var id = items[selected] && items[selected].id; items = j.items; signature = sig;
-      selected = Math.max(0, items.findIndex(function(i){ return i.id === id; }));
+      selected = id ? items.findIndex(function(i){ return i.id === id; }) : signature && selected === -1 ? -1 : (items.length ? 0 : -1);
       d.body.innerHTML = '<p class="snote">j/k move · a accept or answer · d deny or dismiss</p>' + (items.length ? items.map(function(i, n){
         var questions = i.questions && i.questions.length ? i.questions : [{ id: 'answer', question: 'Reply' }];
         return '<article class="r4-card" tabindex="0" data-item="' + n + '"><small>' + esc(i.projectName + ' · ' + i.kind) + '</small><p>' + esc(i.title) + '</p>' +
@@ -88,7 +89,7 @@ export function openInbox(){
       }); paint();
     }).catch(function(e){ toast(e.message); }).finally(function(){ loading = false; });
   }
-  function act(n, yes){
+  async function act(n, yes){
     var i = items[n]; if (!i) return;
     var row = d.body.querySelector('[data-item="' + n + '"]'), suffix, data = { chat: i.chat };
     if (i.kind === 'approval') { suffix = '/approvals/' + encodeURIComponent(i.approvalId); data = { decision: yes ? 'allow' : 'deny' }; }
@@ -106,6 +107,7 @@ export function openInbox(){
       else if (i.id.endsWith(':queue')) { suffix = '/queue/pause'; data = { paused: false }; }
       else { d.close(); openChat(i.project, i.chat); return; }
     }
+    if (!yes && /\/(abort|stop|interrupt)$/.test(suffix) && !await askConfirm('Stop this ' + (i.runId ? 'run' : i.crewId ? 'crew' : 'turn') + '?', { ok: 'Stop', danger: true })) return;
     row.querySelectorAll('button').forEach(function(b){ b.disabled = true; });
     api('/api/projects/' + encodeURIComponent(i.project) + suffix, { method: 'POST', body: JSON.stringify(data) }).then(function(){ document.activeElement.blur(); signature = ''; refresh(true); }).catch(function(e){ toast(e.message); }).finally(function(){ row.querySelectorAll('button').forEach(function(b){ b.disabled = false; }); });
   }
@@ -118,22 +120,68 @@ export function openInbox(){
   d.cleanups.push(function(){ clearInterval(timer); document.removeEventListener('keydown', key); });
 }
 
+var notesWrites = new Map();
 export function openNotes(){
   var pid = state.pid, chat = state.currentChat ? state.currentChat() : state.chat || 'main';
   if (!pid) return toast('Open a project first');
   var d = dialog('Project notes', true), revision;
   var base = '/api/projects/' + encodeURIComponent(pid) + '/notes';
-  d.body.innerHTML = '<div class="r4-actions"><button class="btn xs" data-read>Read</button><button class="btn xs" data-save>Save</button><button class="btn xs" data-reload>Reload</button><button class="btn xs" data-send>Send selection to chat</button></div><textarea aria-label="Project notes" placeholder="Markdown notes"></textarea><div class="r4-markdown" hidden></div><p role="status"></p>';
+  d.body.innerHTML = '<div class="r4-actions"><button class="btn xs" data-read>Read</button><button class="btn xs" data-save>Save</button><button class="btn xs" data-reload>Reload</button><button class="btn xs" data-send>Send selection to chat</button></div><textarea aria-label="Project notes" placeholder="Markdown notes"></textarea><div class="r4-markdown" hidden></div><p role="status"></p><div data-notes-conflict hidden><button class="btn xs" data-keep-mine>Keep mine</button><button class="btn xs" data-use-saved>Use saved</button></div>';
   var statusRequest = 0;
   var box = d.body.querySelector('textarea'), preview = d.body.querySelector('.r4-markdown'), status = d.body.querySelector('[role=status]');
-  box.disabled = true;
-  function load(){ var request = ++statusRequest; api(base).then(function(n){ if (!d.el.isConnected || request !== statusRequest) return; box.value = n.text; box.disabled = false; revision = n.revision; preview.innerHTML = mdToHtml(n.text); status.textContent = ''; }).catch(function(e){ if (request === statusRequest) status.textContent = e.message; }); }
-  d.body.querySelector('[data-read]').onclick = function(){ preview.innerHTML = mdToHtml(box.value); box.hidden = !box.hidden; preview.hidden = !box.hidden; this.textContent = box.hidden ? 'Edit' : 'Read'; };
-  d.body.querySelector('[data-save]').onclick = function(){
-    var button = this; if (!revision) return; button.disabled = true; var request = ++statusRequest;
-    api(base, { method: 'PUT', body: JSON.stringify({ text: box.value, revision: revision }) }).then(function(n){ revision = n.revision; if (request === statusRequest) status.textContent = 'Saved'; }).catch(function(e){ if (request === statusRequest) status.textContent = e.message; }).finally(function(){ button.disabled = false; });
+  var draftKey = 'loomNotesDraft:' + pid, timer, saving = false, dirty = false, lastSaved = '', conflict = null;
+  var saveButton = d.body.querySelector('[data-save]'), choices = d.body.querySelector('[data-notes-conflict]');
+  var saved = document.createElement('small'); saved.dataset.notesStatus = ''; d.el.querySelector('[data-close]').before(saved);
+  function showConflict(n){
+    conflict = n; choices.hidden = false; saved.textContent = 'Unsaved';
+    status.textContent = 'Notes changed elsewhere. Your local draft is kept. Keep mine replaces the saved notes; Use saved replaces this draft.';
+  }
+  d.body.querySelector('[data-keep-mine]').onclick = function(){ if (!conflict) return; revision = conflict.revision; conflict = null; choices.hidden = true; dirty = true; save(); };
+  d.body.querySelector('[data-use-saved]').onclick = function(){
+    if (!conflict) return;
+    clearTimeout(timer); box.value = lastSaved = conflict.text; revision = conflict.revision; conflict = null; dirty = false; choices.hidden = true;
+    preview.innerHTML = mdToHtml(box.value); saved.textContent = status.textContent = 'Saved';
+    try { localStorage.removeItem(draftKey); } catch (e) {}
   };
-  d.body.querySelector('[data-reload]').onclick = load;
+  function remember(){ try { localStorage.setItem(draftKey, JSON.stringify({ text: box.value, revision: revision })); } catch (e) {} }
+  function mark(){ dirty = true; saved.textContent = 'Unsaved'; remember(); clearTimeout(timer); timer = setTimeout(save, 600); }
+  function save(){
+    clearTimeout(timer);
+    if (revision == null || saving || !dirty || conflict) return;
+    saving = true; saveButton.disabled = true; var text = box.value; remember();
+    var pending = api(base, { method: 'PUT', body: JSON.stringify({ text: text, revision: revision }) }).then(function(n){
+      revision = n.revision; lastSaved = text; dirty = box.value !== text;
+      if (dirty) remember(); else { try { localStorage.removeItem(draftKey); } catch (e) {} }
+      saved.textContent = dirty ? 'Unsaved' : 'Saved'; status.textContent = dirty ? '' : 'Saved';
+    }).catch(async function(e){
+      remember(); saved.textContent = 'Unsaved';
+      if (/changed|revision|conflict/i.test(e.message)) {
+        // Stop autosaving the stale revision until the user chooses a version.
+        conflict = { text: lastSaved, revision: revision }; choices.hidden = true;
+        status.textContent = 'Notes changed elsewhere. Your local draft is kept.';
+        try { showConflict(await api(base)); } catch (e) { choices.hidden = true; status.textContent += ' Reopen to load the saved version.'; }
+      } else status.textContent = 'Notes could not be saved. Your local copy is kept. Try Save again.';
+    })
+      .finally(function(){ saving = false; saveButton.disabled = false; if (notesWrites.get(pid) === pending) notesWrites.delete(pid); if (dirty && box.value !== text) return save(); });
+    notesWrites.set(pid, pending); return pending;
+  }
+  box.disabled = true;
+  function load(){ var request = ++statusRequest; Promise.resolve(notesWrites.get(pid)).then(function(){ return api(base); }).then(function(n){
+    if (!d.el.isConnected || request !== statusRequest) return;
+    var draft; try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (e) {}
+    box.value = draft ? draft.text : n.text; box.disabled = false; revision = draft && draft.revision != null ? draft.revision : n.revision;
+    lastSaved = n.text; dirty = box.value !== n.text; if (!dirty) revision = n.revision; preview.innerHTML = mdToHtml(box.value); saved.textContent = dirty ? 'Unsaved' : 'Saved'; status.textContent = ''; conflict = null; choices.hidden = true;
+    if (draft && dirty && draft.revision !== n.revision) showConflict(n);
+  }).catch(function(){
+    var draft; try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (e) {}
+    if (draft) { box.value = draft.text; revision = draft.revision; box.disabled = false; dirty = true; }
+    saved.textContent = 'Unsaved'; status.textContent = 'Could not load notes. Reopen to retry; your local copy is kept.';
+  }); }
+  box.oninput = mark;
+  d.cleanups.push(function(){ clearTimeout(timer); if (!box.disabled) { dirty = dirty || box.value !== lastSaved; if (dirty) { remember(); save(); } } });
+  d.body.querySelector('[data-read]').onclick = function(){ preview.innerHTML = mdToHtml(box.value); box.hidden = !box.hidden; preview.hidden = !box.hidden; this.textContent = box.hidden ? 'Edit' : 'Read'; };
+  d.body.querySelector('[data-save]').onclick = function(){ dirty = true; return save(); };
+  d.body.querySelector('[data-reload]').onclick = async function(){ if (dirty && !await askConfirm('Reload saved notes? Your local draft will be replaced.', { ok: 'Reload' })) return; try { localStorage.removeItem(draftKey); } catch (e) {} load(); };
   d.body.querySelector('[data-send]').onclick = function(){
     var text = box.hidden ? String(window.getSelection() || '') : box.value.slice(box.selectionStart, box.selectionEnd);
     if (!text.trim()) { status.textContent = 'Select some notes first.'; return; }

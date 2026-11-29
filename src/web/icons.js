@@ -23,6 +23,7 @@
   }
 
   var ICONS = {
+    bell: svg('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>'),
     // lucide sliders-horizontal: setup is knobs, not a spinning cog
     gear: svg('<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>'),
     back: svg('<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>'),

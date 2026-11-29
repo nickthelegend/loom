@@ -12,7 +12,7 @@ import { THEME_KEY,state } from './state.js';
   }
   function systemLight(){ return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches); }
   /** The theme on screen right now. */
-  function themeNow(){ var p = themePref(); return p === "system" ? (systemLight() ? "light" : "dark") : p; }
+  function themeNow(){ if (document.documentElement.dataset.customThemeBase) return document.documentElement.dataset.customThemeBase; var custom = savedTheme(); if (custom?.base) return custom.base; var p = themePref(); return p === "system" ? (systemLight() ? "light" : "dark") : p; }
   function setThemePref(t){
     try { localStorage.setItem(THEME_KEY, t === "light" || t === "system" ? t : "dark"); } catch (e) {}
     applyTheme();
@@ -65,7 +65,7 @@ import { THEME_KEY,state } from './state.js';
     applyAppearance();
     if (savedTheme()) applyCustomTheme();
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", t === "light" ? "#ffffff" : "#0a0a0a");
+    if (m) m.setAttribute("content", savedTheme()?.tokens.background || (t === "light" ? "#ffffff" : "#0a0a0a"));
     var tb = document.getElementById("themebtn");
     if (tb) tb.innerHTML = t === "light" ? ICONS.moon : ICONS.sun;
   }
@@ -74,6 +74,7 @@ import { THEME_KEY,state } from './state.js';
     var tb = document.getElementById("themebtn");
     if (!tb) return;
     tb.innerHTML = themeNow() === "light" ? ICONS.moon : ICONS.sun;
+    tb.disabled = !!savedTheme();
     tb.onclick = function(){ setThemePref(themeNow() === "light" ? "dark" : "light"); };
   }
 

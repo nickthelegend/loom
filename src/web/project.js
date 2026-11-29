@@ -1,5 +1,10 @@
-import { saveChatSkillItem } from "./agentic-r4.js";
 /** Browser project module. See README.md for ownership and startup. */
+import { mountPhoneComposer, mountPhoneNav } from './r4-phone.js';
+import { maybeQuickSend } from './workspace-r4/index.js';
+import { recordChat } from './workspace-r4/workspace.js';
+import { openR4Share,openTeamLibrary,openShareChanges } from './teams-r4.js';
+import { saveChatSkillItem } from "./agentic-r4.js";
+
 import { savedTab,saveTab } from './session.js';
 import { createChatComposer } from "./project/chat-composer.js";
 import { createApprovalEvents } from './project/approval-events.js';
@@ -27,7 +32,7 @@ import { renderDiffLines } from './diff.js';
 import { maybeDigest } from './digest.js';
 import { drawMermaid,esc,money,pageGone,rel } from './format.js';
 import { ICONS,LOADER } from './icons.js';
-import { applyRail,makeResizer,toggleRail } from './layout.js';
+import { applyRail,makeResizer,toggleRail,railOpen } from './layout.js';
 import { toast } from './notifications.js';
 import { KMOD } from './permissions.js';
 import { closeBrowser,openBrowser,resetBrowser } from './preview.js';
@@ -114,7 +119,9 @@ import { openMenu } from './menus.js';
       get drawStatus() { return drawStatus; }
     });
     var { drawStatus, refresh, loadHistory, connect, drawEmpty, threadScroller, wantScroll, stickOrFlag, toBottom, liveFor, nearBottom, loadEarlier } = createThread({
-      get chatComposer() { return chatComposer; },
+      // Project owns pin/presentation refreshes on open, completion and focus.
+      // The thread's legacy periodic refresh hook must not poll those endpoints.
+      get chatComposer() { return { paintExpanded: chatComposer.paintExpanded, refresh: function(){} }; },
       get loadQueue() { return loadQueue; },
       get autosizeBox() { return autosizeBox; },
       get jumpToMessage() { return jumpToMessage; },
@@ -257,7 +264,7 @@ import { openMenu } from './menus.js';
     state.project = (state.projects || []).filter(function(p){ return p.id === pid; })[0] || null;
     // A chat just created with a chosen agent leaves its pick here, so the
     // composer opens aimed at that agent instead of snapping back to the holder.
-    state.pid = pid; state.lastId = 0;
+    state.pid = pid; state.lastId = 0; recordChat(pid, chatId);
     resetBrowser(pid); // the Browser pane's page, specs and servers are this project's, not the last one's
     state.selected = state.pendingSelect || null;
     state.pendingSelect = null;
@@ -306,7 +313,7 @@ import { openMenu } from './menus.js';
     // attachment chips. The @ and / menus mount into #cmenu, positioned over the
     // textarea. #cfile is the hidden file input the paperclip drives.
     var composerHtml =
-      '<div class="composer" id="composerwrap"><form class="cbox" id="cform">' +
+      '<div class="composer" id="composerwrap"><div class="chat-cost-menu devonly"><details><summary>Chat cost</summary><div id="chat-totals" class="chat-totals devonly"></div><div id="chat-cost-tools"></div></details></div><form class="cbox" id="cform">' +
       '<div class="cmenu" id="cmenu" style="display:none"></div>' +
       '<div class="cchips" id="cchips" style="display:none"></div>' +
       '<div class="cqueue" id="cqueue" style="display:none"></div>' +
@@ -377,10 +384,10 @@ import { openMenu } from './menus.js';
         // inches away — and for a project called "loom" that's the word "loom"
         // twice in one bar, under a window called Loom. Cost and needs-input
         // live on the sidebar row too, so nothing is lost with it.
-        '<span id="tabsbox" style="display:contents"></span>' +
+        '<span id="tabsbox"></span>' +
         '<span class="spacer"></span>' +
         // Who else is in this chat right now — a guest you shared it with, your phone (#362)
-        '<span id="presence" class="presence"></span>' +
+        '<span id="presence" class="presence"></span><button id="sharemenu" class="btn outline sm invitebtn" type="button" aria-haspopup="menu">Share</button>' +
         // Tool calls waiting on you, from any thread of this project.
         '<button class="apbadge" id="apbadge" type="button" style="display:none"></button>' +
         // &#96; is a backtick — a literal one would close this template literal
@@ -404,7 +411,7 @@ import { openMenu } from './menus.js';
         "</div>" +
         '<div class="paneswrap">' +
         '<div class="mainpane" id="mainpane">' +
-        '<div class="pane scroll" id="pane-thread"><div id="agenthead" class="agenthead" style="display:none"></div><div id="routebar"></div><div id="chat-totals" class="chat-totals"></div><div id="chat-pins" class="chat-pins"></div><div id="feed">' + LOADER + '</div><div id="feedlive" aria-live="polite"></div>' +
+        '<div class="pane scroll" id="pane-thread"><div id="agenthead" class="agenthead" style="display:none"></div><div id="routebar"></div><div id="chat-pins" class="chat-pins"></div><div id="feed">' + LOADER + '</div><div id="feedlive" aria-live="polite"></div>' +
         '<button type="button" class="jumpnew" id="jumpnew">' + ICONS.arrowDown + "Latest</button></div>" +
         '<div class="pane scroll" id="pane-brain" style="display:none">' + LOADER + "</div>" +
         '<div class="pane scroll" id="pane-observatory" style="display:none">' + LOADER + "</div>" +
@@ -530,7 +537,7 @@ import { openMenu } from './menus.js';
         '<div class="ptitle"><span class="nm" id="pname">&hellip;</span><span class="st" id="pstat"></span></div>' +
         '<span class="spacer"></span>' + headerActions + "</header>" +
         '<div class="chips" id="chips"></div>' +
-        '<div class="scroll" id="pane-thread"><div id="routesheet"></div><div id="routebar"></div><div id="chat-totals" class="chat-totals"></div><div id="chat-pins" class="chat-pins"></div><div id="feed">' + LOADER + '</div><div id="feedlive" aria-live="polite"></div>' +
+        '<div class="scroll" id="pane-thread"><div id="routesheet"></div><div id="routebar"></div><div id="chat-pins" class="chat-pins"></div><div id="feed">' + LOADER + '</div><div id="feedlive" aria-live="polite"></div>' +
         '<button type="button" class="jumpnew" id="jumpnew">' + ICONS.arrowDown + "Latest</button></div>" +
         composerHtml +
         "</div>";
@@ -550,6 +557,21 @@ import { openMenu } from './menus.js';
 
     // ---- desktop tabs (Thread / Tasks / Brain / Routes) --------------------
     // mobile has no #tabsbox, so this is a no-op there by construction
+    function fitTabs(){
+      var box = document.getElementById('tabsbox'); if (!box || !box.clientWidth) return;
+      var tabs = Array.from(box.querySelectorAll('.tab[data-tab]'));
+      tabs.forEach(function(tab){ tab.classList.remove('icon-only'); tab.hidden = false; });
+      var more = box.querySelector('[data-more-tabs]'); if (more) more.remove();
+      // Keep every label that fits, preferring the selected tab's label.
+      var candidates = tabs.filter(function(tab){ return !tab.classList.contains('active'); }).reverse().concat(tabs.filter(function(tab){ return tab.classList.contains('active'); }));
+      candidates.forEach(function(tab){ if (box.scrollWidth > box.clientWidth) tab.classList.add('icon-only'); });
+      if (box.scrollWidth > box.clientWidth) {
+        more = document.createElement('button'); more.type = 'button'; more.className = 'tab'; more.dataset.moreTabs = '';
+        more.textContent = '…'; more.title = 'More tabs'; more.setAttribute('aria-label', 'More tabs'); more.setAttribute('aria-haspopup', 'menu'); box.appendChild(more);
+        candidates.forEach(function(tab){ if (box.scrollWidth > box.clientWidth && !tab.classList.contains('active')) tab.hidden = true; });
+        more.onclick = function(){ var r = more.getBoundingClientRect(); openMenu(r.left, r.bottom, tabs.filter(function(tab){ return tab.hidden; }).map(function(tab){ return { label: tab.querySelector('.tl').textContent, run: function(){ showTab(tab.dataset.tab); } }; })); };
+      }
+    }
     function drawTabs(){
       var box = document.getElementById("tabsbox"); if (!box) return;
       // Team sits right after Chat: your teammates' agents and goals are the reason Loom is a team tool
@@ -584,6 +606,7 @@ import { openMenu } from './menus.js';
       Array.prototype.forEach.call(box.querySelectorAll(".tab"), function(tb){
         tb.onclick = function(){ showTab(tb.getAttribute("data-tab")); };
       });
+      fitTabs();
     }
     function showTab(name){
       if (["thread", "team", "orchestra", "crew", "fleet", "board", "brain", "observatory"].indexOf(name) < 0) name = "thread";
@@ -635,6 +658,8 @@ import { openMenu } from './menus.js';
       if (name === "fleet") { drawFleet(); loadFleet(); }
       if (name === "team") { drawTeamBlock(true); loadTeam(); }
       fleetPoll(name === "fleet");
+      fitTabs();
+      document.dispatchEvent(new Event("loom:surface"));
       if (name === "thread") {
         var sc = document.getElementById("pane-thread");
         if (sc) sc.scrollTop = sc.scrollHeight;
@@ -1457,13 +1482,54 @@ import { openMenu } from './menus.js';
         var jj = document.getElementById("jumpnew"); if (jj) jj.classList.remove("show");
       }, { passive: true });
     })();
+    var sharemenu = document.getElementById('sharemenu');
+    if (sharemenu) sharemenu.onclick = function(){ var r = sharemenu.getBoundingClientRect(); openMenu(r.left, r.bottom, [
+      { label: 'Pass chat', run: function(){ openR4Share(pid, chatId, 'pass'); } },
+      { label: 'Request review', run: function(){ openR4Share(pid, chatId, 'review'); } },
+      { label: 'Team library', run: function(){ openTeamLibrary(pid); } },
+      { label: 'Share changes', run: function(){ openShareChanges(pid, chatId); } }
+    ]); };
+    maybeQuickSend();
     refresh();
-    state.timers.push(setInterval(refresh, 4000));
+    state.timers.push(setInterval(function(){ refresh(); bindPresentationSocket(); }, 4000));
     if (desktop) {
-      refreshTree(false);
-      state.timers.push(setInterval(function(){ refreshTree(false); }, 5000));
+      if (railOpen() && state.railView === "explorer") refreshTree(false);
+      state.timers.push(setInterval(function(){ if (!document.hidden && railOpen() && state.railView === "explorer") refreshTree(false); }, 10000));
     }
     connect();
+    mountPhoneNav();
+    var disposePhone = mountPhoneComposer();
+    var tabsbox = document.getElementById('tabsbox');
+    var tabsResize = tabsbox && new ResizeObserver(fitTabs); if (tabsResize) tabsResize.observe(tabsbox);
+    window.addEventListener('resize', fitTabs);
+    function refreshPresentation(){ if (!document.hidden && state.pid === pid && state.chat === chatId) chatComposer.refresh(); }
+    var presentationSocket;
+    function bindPresentationSocket(){
+      if (!state.ws || presentationSocket === state.ws) return;
+      presentationSocket = state.ws;
+      presentationSocket.addEventListener('message', function(e){
+        if (state.ws !== this) return;
+        try { var frame = JSON.parse(e.data); if (frame.type === 'event' && frame.event?.kind === 'run_complete') refreshPresentation(); } catch (e) {}
+      });
+      document.dispatchEvent(new Event('loom:surface'));
+    }
+    bindPresentationSocket(); refreshPresentation();
+    document.addEventListener('visibilitychange', refreshPresentation);
+    window.addEventListener('focus', refreshPresentation);
+    var surfaceObserver = new MutationObserver(function(records){
+      if (records.some(function(r){ return r.target.id === 'cmenu' || r.target.id === 'pane-observatory' || r.target.id === 'obusage'; })) document.dispatchEvent(new Event('loom:surface'));
+    });
+    ['cmenu', 'pane-observatory'].forEach(function(id){ var el = document.getElementById(id); if (el) surfaceObserver.observe(el, { childList: true, subtree: true }); });
+    var disposeProject = state.disposeView;
+    state.disposeView = function(){
+      if (disposeProject) disposeProject();
+      if (disposePhone) disposePhone();
+      surfaceObserver.disconnect();
+      if (tabsResize) tabsResize.disconnect();
+      window.removeEventListener('resize', fitTabs);
+      document.removeEventListener('visibilitychange', refreshPresentation);
+      window.removeEventListener('focus', refreshPresentation);
+    };
 
     // Attachments live here for the life of this project view. A pasted image
     // or dropped file is uploaded to .loom/attachments/ and referenced by path

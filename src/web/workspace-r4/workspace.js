@@ -1,9 +1,10 @@
+import { workspaceRead,WORKSPACE_POLL_MS } from './poll.js';
 import { workspaceNative } from "./native.js";
 import { isGuest } from "../share-live.js";
 import { api } from '../connection.js';
 import { esc } from '../format.js';
 import { state } from '../state.js';
-import { toast,askText } from '../notifications.js';
+import { toast,askText,askConfirm } from '../notifications.js';
 import { loadWorkspace,saveWorkspace,newPaneId } from '../splits.js';
 import { inWorkspace,paneId } from '../workspace.js';
 import { dialog,chatLink,openChat } from './panels.js';
@@ -15,7 +16,9 @@ export function captureLayout(){
   var id = newPaneId(), chat = state.currentChat ? state.currentChat() : state.chat || 'main';
   return { layout: { id: id }, panes: { [id]: { hash: chatLink(state.pid, chat) } }, focus: id };
 }
-export function reopenLayout(layout){
+export async function reopenLayout(layout){
+  var current = loadWorkspace();
+  if ((inWorkspace() || paneId()) && current && Object.keys(current.panes).length > 1 && !await askConfirm("Replace this multi-pane workspace? Save it as a layout first if you want to keep it.", { ok: "Open layout" })) return;
   saveWorkspace(layout.workspace);
   var target = paneId() && window.parent !== window ? window.parent : window;
   target.location.href = '/app?split=1';
@@ -32,7 +35,12 @@ export function openLayouts(){
     };
     d.body.querySelectorAll('[data-layout]').forEach(function(row){ var l = prefs.layouts[Number(row.dataset.layout)];
       row.querySelector('[data-open]').onclick = function(){ reopenLayout(l); };
-      row.querySelector('[data-remove]').onclick = function(){ api('/api/workspace', { method: 'PUT', body: JSON.stringify({ revision: prefs.revision, remove: l.name }) }).then(function(p){ prefs = p; draw(); }).catch(function(e){ toast(e.message); refresh(); }); };
+      row.querySelector('[data-remove]').onclick = function(){ api('/api/workspace', { method: 'PUT', body: JSON.stringify({ revision: prefs.revision, remove: l.name }) }).then(function(p){ prefs = p; draw(); toast('Layout deleted');
+        var notice = document.getElementById('toast'); if (!notice) return;
+        clearTimeout(notice._t); var undo = document.createElement('button'); undo.className = 'btn xs'; undo.textContent = 'Undo'; notice.appendChild(undo);
+        undo.onclick = async function(){ undo.disabled = true; try { var latest = await api('/api/workspace'); prefs = await api('/api/workspace', { method: 'PUT', body: JSON.stringify({ revision: latest.revision, save: { name: l.name, workspace: l.workspace } }) }); draw(); toast('Layout restored'); } catch (e) { toast('Could not restore layout. Try again.'); undo.disabled = false; } };
+        notice._t = setTimeout(function(){ notice.classList.remove('show'); }, 10000);
+      }).catch(function(e){ toast(e.message); refresh(); }); };
     });
   } refresh();
 }
@@ -69,7 +77,7 @@ export function installRecentSwitcher(){
   }
   document.addEventListener('keydown', function(e){
     if (e.ctrlKey && e.key === 'Tab' && !e.altKey && !e.metaKey && !e.isComposing) {
-      if (!state.token || isGuest()) return; e.preventDefault(); e.stopImmediatePropagation();
+      if (!state.token || isGuest() || document.querySelector('.scrim,[role=dialog]')) return; e.preventDefault(); e.stopImmediatePropagation();
       if (!popup) {
         recordChat(); choices = recentChats(); if (!choices.length) return;
         index = 0; popup = document.createElement('div'); popup.className = 'r4-switcher'; document.body.appendChild(popup);
@@ -82,14 +90,14 @@ export function installRecentSwitcher(){
 }
 
 export function mountOrganisation(list){
-  var prefs = null, dead = false, last = '', applying = false;
-  function load(){ api('/api/workspace').then(function(p){ if (dead) return; prefs = p; apply(); }).catch(function(){}); }
+  var prefs = null, dead = false, last = '', applying = false, loadedAt = 0;
+  function load(){ if (document.hidden || dead || (!state.pid && loadedAt && Date.now() - loadedAt < 30000)) return; workspaceRead('/api/workspace').then(function(p){ if (dead) return; prefs = p; loadedAt = Date.now(); apply(); }).catch(function(){}); }
   function save(sidebar){ api('/api/workspace', { method: 'PUT', body: JSON.stringify({ revision: prefs.revision, sidebar: sidebar }) }).then(function(p){ prefs = p; last = ''; apply(); }).catch(function(e){ toast(e.message); load(); }); }
   function apply(){
     if (!prefs || !list.isConnected || applying) return;
     var rows = Array.from(list.querySelectorAll(':scope > .sgroup'));
     var key = JSON.stringify(prefs.sidebar) + rows.map(function(r){ return r.querySelector('[data-id]')?.dataset.id; }).join(',');
-    if (key === last && list.querySelector('[data-r4-organise]')) return;
+    if (key === last) return;
     applying = true;
     list.querySelectorAll('[data-r4-group],[data-r4-organise]').forEach(function(e){ e.remove(); });
     var data = prefs.sidebar;
@@ -105,7 +113,7 @@ export function mountOrganisation(list){
       var members = rows.filter(function(r){ var m = meta(r.querySelector('[data-id]').dataset.id); return (m.pinned ? 'pinned' : m.section || '') === g.id; });
       if (!members.length && !g.id) return;
       if (!members.length && g.id === 'pinned') return;
-      var head = document.createElement('button'); head.className = 'stitle r4-section'; head.dataset.r4Group = g.id; head.textContent = (g.collapsed ? '▸ ' : '▾ ') + g.name; head.setAttribute('aria-expanded', String(!g.collapsed)); list.appendChild(head);
+      var head = document.createElement('button'); head.className = 'stitle r4-section'; head.dataset.r4Group = g.id; head.textContent = (g.collapsed ? '▸ ' : '▾ ') + g.name; head.setAttribute('aria-expanded', String(!g.collapsed)); if (g.id || data.sections.length) list.appendChild(head);
       head.onclick = function(){ if (g.id === 'pinned' || !g.id) return; var next = JSON.parse(JSON.stringify(data)); next.sections.find(function(s){ return s.id === g.id; }).collapsed = !g.collapsed; save(next); };
       members.forEach(function(row){
         var id = row.querySelector('[data-id]').dataset.id, m = meta(id); row.hidden = !!g.collapsed; list.appendChild(row);
@@ -120,10 +128,11 @@ export function mountOrganisation(list){
         };
       });
     });
-    var button = document.createElement('button'); button.className = 'btn xs'; button.dataset.r4Organise = '1'; button.textContent = 'Organise projects'; button.onclick = function(){ edit(); }; list.appendChild(button);
     last = JSON.stringify(prefs.sidebar) + Array.from(list.querySelectorAll(':scope > .sgroup')).map(function(r){ return r.querySelector('[data-id]')?.dataset.id; }).join(','); applying = false;
   }
-  function edit(){
+  async function edit(){
+    if (!prefs) { try { prefs = await workspaceRead('/api/workspace'); } catch (e) { toast(e.message); return; } }
+    if (dead) return;
     var d = dialog('Organise projects'), next = JSON.parse(JSON.stringify(prefs.sidebar));
     function draw(){
       d.body.innerHTML = '<button class="btn xs" data-add>Add section</button>' + next.sections.map(function(s, n){ return '<div class="r4-actions"><input data-section="' + n + '" aria-label="Section name" value="' + esc(s.name) + '"><button class="btn xs" data-delete="' + n + '">Remove section</button></div>'; }).join('') + (state.projects || []).map(function(p){
@@ -137,6 +146,7 @@ export function mountOrganisation(list){
       d.body.querySelector('[data-save]').onclick = function(){ save(next); d.close(); };
     } draw();
   }
-  var observer = new MutationObserver(apply); observer.observe(list, { childList: true }); load(); var poll = setInterval(load, 3000);
+  state.organiseProjects = edit;
+  var observer = new MutationObserver(apply); observer.observe(list, { childList: true }); load(); var poll = setInterval(load, WORKSPACE_POLL_MS);
   return function(){ dead = true; observer.disconnect(); clearInterval(poll); };
 }

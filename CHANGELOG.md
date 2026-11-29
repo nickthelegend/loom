@@ -126,6 +126,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phone trigger editing (#460).** Extends the shipped run/pause list with owner-phone schedule and webhook creation/editing, agent selection, next-runs preview and one-time webhook secrets. The existing API accepts `phoneEditor: true` for these owner operations while preserving legacy clients.
 - **Phone text size and contrast (#460).** Device-local text scale and high contrast apply to chat, diffs and terminal output, with matching web appearance controls.
 
+### Fixed
+
+- Preserve the LoomPad status pill for existing users with one health check on load; background checks run only after the pad is detected or enabled through Connect LoomPad.
+
 ## [2.1.0] — 2026-11-19
 
 **Loom 2.1: plan, steer, and share the work.** Preview Orchestra plans, retry individual tasks,

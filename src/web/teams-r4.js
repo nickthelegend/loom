@@ -1,22 +1,13 @@
+import { dialog } from './workspace-r4/panels.js';
 import { api } from './connection.js';
-import { esc } from './format.js';
+import { esc,mdToHtml } from './format.js';
 import { state } from './state.js';
 import { toast } from './notifications.js';
 import { copyText } from './clipboard.js';
 
 const base = pid => '/api/projects/' + encodeURIComponent(pid) + '/teams-r4';
-function modal(title){
-  if (document.querySelector('.scrim')) return null;
-  var scrim = document.createElement('div'); scrim.className = 'scrim';
-  scrim.innerHTML = '<div class="modal phonemodal"><div class="modalhead">' + esc(title) + '<button class="btn ghost" data-close>Close</button></div><div class="modalbody r4-team-body"></div></div>';
-  document.body.appendChild(scrim);
-  function close(){ scrim.remove(); document.removeEventListener('keydown', key); }
-  function key(e){ if (e.key === 'Escape') close(); }
-  document.addEventListener('keydown', key);
-  scrim.querySelector('[data-close]').onclick = close;
-  scrim.onclick = function(e){ if (e.target === scrim) close(); };
-  return scrim.querySelector('.modalbody');
-}
+function modal(title){ return dialog(title).body; }
+export function openShareChanges(pid, chat){ return openR4Share(pid, chat, 'changes'); }
 function error(host, e){ var el = host.querySelector('[data-error]'); if (el) el.textContent = e.message; else toast(e.message); }
 export function openR4Share(pid, chat, mode){
   var body = modal(mode === 'pass' ? 'Pass to a teammate' : mode === 'review' ? 'Request review' : 'Share changes'); if (!body) return;
@@ -72,17 +63,22 @@ export function openTeamLibrary(pid){
   load().catch(e => error(body, e));
 }
 function standup(host, pid){
-  host.innerHTML = '<div class="tchd"><b>Standup</b></div><div class="r4-team-body"><label class="slfield">Project<select data-project>' + (state.projects || []).map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('') + '</select></label><label class="slfield">Since<input data-since value="1d" aria-label="Standup since"></label><div><button class="btn ghost" data-refresh>Refresh</button><button class="btn ghost" data-post="slack">Post to Slack</button><button class="btn ghost" data-post="discord">Post to Discord</button><button class="btn ghost" data-library-open>Templates and recipes</button></div><pre data-report></pre><p data-error role="alert"></p></div>';
+  host.innerHTML = '<div class="tchd"><b>Standup</b></div><div class="r4-team-body"><label class="slfield">Project<select data-project>' + (state.projects || []).map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('') + '</select></label><label class="slfield">Since<input data-since value="1d" aria-label="Standup since"></label><div><button class="btn ghost" data-refresh>Refresh</button><button class="btn ghost" data-post="slack" hidden>Post to Slack</button><button class="btn ghost" data-post="discord" hidden>Post to Discord</button><button class="btn ghost" data-library-open>Templates and recipes</button></div><div data-report class="r4-markdown"></div><p data-error role="alert"></p></div>';
   var select = host.querySelector('[data-project]'); if (pid) select.value = pid;
+  var busy = false, bridges = {};
+  function showBridges(){ host.querySelectorAll('[data-post]').forEach(function(b){ var c = bridges[b.dataset.post]; b.hidden = !(c?.enabled && c.botToken && (b.dataset.post === 'discord' ? c.orchestraChannel || c.channels?.[0] : c.channels?.[0]) && (!c.project || c.project === select.value)); }); }
+  api('/api/bridges').then(function(r){ bridges = r; showBridges(); }).catch(function(){});
   async function refresh(post){
+    if (busy) return;
     if (!select.value) { host.querySelector('[data-report]').textContent = 'Open a project to build a standup.'; return; }
+    busy = true; select.disabled = true; host.querySelectorAll('button').forEach(b => b.disabled = true);
     try {
       host.querySelector('[data-error]').textContent = '';
       var r = await api(base(select.value) + '/standup', { method: 'POST', body: JSON.stringify({ since: host.querySelector('[data-since]').value, ...(post ? { post } : {}) }) });
-      if (host.isConnected) host.querySelector('[data-report]').textContent = r.markdown + (r.posted ? '\nPosted to ' + r.posted : '');
-    } catch (e) { error(host, e); }
+      if (host.isConnected) host.querySelector('[data-report]').innerHTML = mdToHtml(r.markdown) + (r.posted ? '<p>Posted to ' + esc(r.posted) + '</p>' : '');
+    } catch (e) { error(host, e); } finally { busy = false; select.disabled = false; host.querySelectorAll('button').forEach(b => b.disabled = false); }
   }
-  host.querySelector('[data-refresh]').onclick = () => refresh(); select.onchange = () => refresh();
+  host.querySelector('[data-refresh]').onclick = () => refresh(); select.onchange = () => { showBridges(); refresh(); };
   host.querySelectorAll('[data-post]').forEach(b => { b.onclick = () => refresh(b.dataset.post); });
   host.querySelector('[data-library-open]').onclick = () => { if (select.value) openTeamLibrary(select.value); };
   refresh();
@@ -90,26 +86,19 @@ function standup(host, pid){
 export function annotationHtml(a){
   return '<aside class="r4-annotation" data-annotation="' + esc(a.id) + '"><b>' + esc(a.name) + '</b>' + (a.verdict ? ' · ' + esc(a.verdict === 'approve' ? 'Approved' : 'Changes requested') : '') + (a.messageId ? ' · message #' + esc(a.messageId) : '') + '<p>' + esc(a.text) + '</p>' + (a.reply ? '<p><b>Owner reply:</b> ' + esc(a.reply) + '</p>' : '') + '<button class="btn ghost" data-reply>Reply</button><button class="btn ghost" data-remove>Remove</button></aside>';
 }
+export function mountStandup(host, pid){
+  if (host.querySelector('[data-standup]')) return;
+  var card = document.createElement('details'); card.className = 'tcard'; card.dataset.standup = '';
+  card.innerHTML = '<summary class="tchd">Standup</summary><div data-standup-body></div>';
+  host.appendChild(card); var loaded = false;
+  card.addEventListener('toggle', function(){ if (card.open && !loaded) { loaded = true; standup(card.querySelector('[data-standup-body]'), pid); } });
+}
 export function registerTeamsR4(){
-  var scheduled = false, key = '', annotations = [], loading = false, lastLoad = 0, socket = null;
+  var key = '', annotations = [], loading = false, lastLoad = 0, socket = null;
   function inject(){
-    scheduled = false;
     if (!state.token || document.querySelector('.guest')) return;
     var pid = state.pid, chat = state.chat || 'main';
-    if (state.ws && state.ws !== socket) { socket = state.ws; socket.addEventListener('message', function(e){ try { var f = JSON.parse(e.data); if (f.type === 'share-opened') toast('Share opened: ' + f.title); if (f.type === 'share-annotation') lastLoad = 0; } catch (e) {} }); }
-    var presence = document.getElementById('presence');
-    if (presence && !document.getElementById('r4-chat-actions')) {
-      var actions = document.createElement('span'); actions.id = 'r4-chat-actions'; actions.className = 'r4-chat-actions';
-      actions.innerHTML = '<button class="btn ghost xs" data-pass>Pass</button><button class="btn ghost xs" data-team-review>Review</button><button class="btn ghost xs" data-library>Team library</button>';
-      presence.after(actions);
-      actions.querySelector('[data-pass]').onclick = () => openR4Share(state.pid, state.chat, 'pass');
-      actions.querySelector('[data-team-review]').onclick = () => openR4Share(state.pid, state.chat, 'review');
-      actions.querySelector('[data-library]').onclick = () => openTeamLibrary(state.pid);
-    }
-    var scm = document.querySelector('.scmcommit');
-    if (scm && !scm.querySelector('[data-share-changes]')) { var b = document.createElement('button'); b.className = 'btn ghost'; b.type = 'button'; b.dataset.shareChanges = ''; b.textContent = 'Share changes'; b.onclick = () => openR4Share(state.pid, state.chat, 'changes'); scm.appendChild(b); }
-    var team = document.querySelector('.teampane');
-    if (team && !team.querySelector('[data-standup]')) { var card = document.createElement('section'); card.className = 'tcard'; card.dataset.standup = ''; team.prepend(card); standup(card, pid); }
+    if (state.ws && state.ws !== socket) { socket = state.ws; socket.addEventListener('message', function(e){ try { var f = JSON.parse(e.data); if (f.type === 'share-opened') toast('Share opened: ' + f.title); if (f.type === 'share-annotation') { lastLoad = 0; inject(); } } catch (e) {} }); }
     var feed = document.getElementById('feed');
     if (!pid || !feed || state.tab !== 'thread') return;
     var nextKey = pid + '/' + chat;
@@ -136,9 +125,6 @@ export function registerTeamsR4(){
       });
     }
   }
-  var observer = new MutationObserver(function(){ if (!scheduled) { scheduled = true; setTimeout(inject, 100); } });
-  observer.observe(document.getElementById('root') || document.body, { childList: true, subtree: true });
-  var timer = setInterval(inject, 5000);
-  window.addEventListener('beforeunload', function(){ observer.disconnect(); clearInterval(timer); });
+  document.addEventListener('loom:surface', inject);
   inject();
 }

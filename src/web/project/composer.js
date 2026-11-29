@@ -210,6 +210,7 @@ export function createComposer(view) {
       ct.textContent = box.value.trim() ? "Estimating…" : "";
       if (!box.value.trim()) return;
       estimateTimer = setTimeout(function(){
+        if (!box.isConnected || state.pid !== view.pid) return;
         api("/api/projects/" + view.pid + "/estimate", { method: "POST", body: JSON.stringify({ text: box.value, agentId: state.selected || undefined, chat: view.chatId || "main" }) }).then(function(e){
           if (mine !== estimateGeneration || !ct.isConnected) return;
           ct.textContent = "~" + e.inputTokens + " input tokens · " + (e.usd == null ? "price unavailable" : "~$" + e.usd.toFixed(4)) + (e.usage && e.usage.stopped ? " · Daily cap reached" : e.usage && e.usage.warning ? " · 80% of daily cap used" : "");

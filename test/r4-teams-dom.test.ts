@@ -63,29 +63,34 @@ function mount(guestMode = false) {
   const fill = async (s: string, value: string) => { await waitUntil(() => !!q(s)); const el = q(s) as HTMLInputElement; el.value = value; el.dispatchEvent(new dom.window.Event("input", { bubbles: true })); el.dispatchEvent(new dom.window.Event("change", { bubbles: true })); };
   const m = { dom, errors, q, click, fill, close() { closed = true; sockets.forEach(s => { s.removeAllListeners(); s.on("error", () => {}); s.terminate(); }); dom.window.close(); } }; mounted.push(m); return m;
 }
+async function share(m: ReturnType<typeof mount>, label: string) {
+  await m.click('#sharemenu');
+  const item = Array.from(m.dom.window.document.querySelectorAll<HTMLElement>('#loommenu button')).find(b => b.textContent?.includes(label));
+  expect(item, label).toBeTruthy(); item!.click();
+}
 it("publishes a personal template, labels the pulled Team entry, renders variables, and reports missing recipe workers", async () => {
-  const m = mount(); await m.click('[data-library]'); await m.click('[data-publish="Explain"]');
+  const m = mount(); await share(m, 'Team library'); await m.click('[data-publish="Explain"]');
   await waitUntil(() => !!m.q('[data-use="Explain"]'));
   expect(m.q('[data-use="Explain"]')?.parentElement?.textContent).toContain("Team");
   await m.click('[data-use="Explain"]'); await m.fill('[data-variable="topic"]', 'browser safety'); await m.click('[data-insert]');
   await waitUntil(() => (m.q('#box') as HTMLTextAreaElement)?.value === 'Explain browser safety');
-  await m.click('[data-library]'); await m.click('[data-use="Unavailable"]');
+  await share(m, 'Team library'); await m.click('[data-use="Unavailable"]');
   await waitUntil(() => (m.q('.scrim [data-error]')?.textContent || '').includes("aren't available locally")); expect(m.errors).toEqual([]);
 });
 it("passes and requests review through the UI and shows the standup in the Team tab", async () => {
-  const m = mount(); await m.click('[data-pass]'); await m.fill('[data-login]', '@bob'); await m.fill('[data-note]', 'Please continue'); await m.click('[data-create]');
+  const m = mount(); await share(m, 'Pass chat'); await m.fill('[data-login]', '@bob'); await m.fill('[data-note]', 'Please continue'); await m.click('[data-create]');
   await waitUntil(() => !!m.q('[aria-label="Share link"]'));
   const link = (m.q('[aria-label="Share link"]') as HTMLInputElement).value; expect(await (await fetch(link)).text()).toContain('Please continue');
-  await m.click('[data-close]'); await m.click('[data-team-review]'); await m.fill('[data-login]', '@bob'); await m.click('[data-create]');
+  await m.click('[data-close]'); await share(m, 'Request review'); await m.fill('[data-login]', '@bob'); await m.click('[data-create]');
   await waitUntil(() => !!m.q('[aria-label="Share link"]')); expect(await (await fetch((m.q('[aria-label="Share link"]') as HTMLInputElement).value)).text()).toContain('Review requested from @bob');
   await m.click('[data-close]'); await m.click('.tab[data-tab="team"]');
+  await m.click('[data-standup] summary');
   await waitUntil(() => (m.q('[data-report]')?.textContent || '').includes('Browser task')); expect(m.errors).toEqual([]);
 });
-it("creates a changes link from Source Control and displays visitor annotations with reply/remove controls", async () => {
+it("creates a changes link from Share and displays visitor annotations with reply/remove controls", async () => {
   const m = mount();
-  // Source Control is one of the existing right-rail views.
-  await m.click('[data-view="scm"]');
-  await m.click('[data-share-changes]'); await m.click('[data-create]'); await waitUntil(() => !!m.q('[aria-label="Share link"]'));
+  // Merge note: web-trust owns the eventual Source Control Share changes entry.
+  await share(m, 'Share changes'); await m.click('[data-create]'); await waitUntil(() => !!m.q('[aria-label="Share link"]'));
   const url = (m.q('[aria-label="Share link"]') as HTMLInputElement).value; expect(await (await fetch(url)).text()).toContain('code.txt'); await m.click('[data-close]');
   const link = await call('POST', route('/shares'), { chat: 'main' });
   const response = await fetch(link.url + '/annotations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '<Reviewer>', text: '<script>not code</script>', messageId }) }); expect(response.status).toBe(200);

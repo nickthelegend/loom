@@ -1,3 +1,5 @@
+/** Browser project fleet view. See README.md for ownership and startup. */
+import { mountStandup } from '../teams-r4.js';
 import { agentGlyph,agentLabel } from '../agents.js';
 import { api } from '../connection.js';
 import { esc,hue,pageGone,rel } from '../format.js';
@@ -215,7 +217,9 @@ export function createFleet(view) {
         wireTeamBlock(host);
         return;
       }
+      var standup = host.querySelector('[data-standup]'); if (standup) standup.remove();
       host.innerHTML = teamFleetHtml(t, view.pid);
+      if (standup) host.appendChild(standup); else mountStandup(host, view.pid);
       wireTeamBlock(host);
     }
 

@@ -1,3 +1,4 @@
+import { dialog } from './workspace-r4/panels.js';
 import { api } from './connection.js';
 import { esc } from './format.js';
 import { askText, toast } from './notifications.js';
@@ -27,12 +28,10 @@ export function mountSessionSettings(pane, pid){
   pane.appendChild(row); row.querySelector('button').onclick = () => openSessions(pid, 'agents');
 }
 export async function openSessions(pid, tab = 'chats'){
-  var scrim = document.createElement('div'); scrim.className = 'scrim';
-  scrim.innerHTML = '<section class="modal" style="max-width:640px" role="dialog" aria-label="Agents and sessions"><div class="modalhead">Agents and sessions<button class="btn ghost" data-close>Close</button></div><nav class="modalfoot"><button class="btn" data-tab="chats">Chats</button><button class="btn" data-tab="agents">Agents & Settings</button></nav><div data-content style="padding:16px;max-height:65vh;overflow:auto"></div></section>';
-  document.body.appendChild(scrim);
-  scrim.querySelector('[data-close]').onclick = () => scrim.remove();
+  var d = dialog('Agents and sessions'), scrim = d.el;
+  d.body.innerHTML = '<nav class="r4-actions" role="tablist"><button class="btn" role="tab" data-tab="chats">Chats</button><button class="btn" role="tab" data-tab="agents">Agents and settings</button></nav><div data-content></div><p data-error role="alert"></p>';
   const content = scrim.querySelector('[data-content]');
-  const error = e => toast(e.message);
+  const error = () => { scrim.querySelector('[data-error]').textContent = 'Could not load or save sessions. Close and reopen to retry.'; };
   var archived = false, label = '', search = '', drawing = 0;
   async function drawChats(){
     const draw = ++drawing;
@@ -43,7 +42,7 @@ export async function openSessions(pid, tab = 'chats'){
     content.innerHTML = '<div class="cflab"><label><input type="checkbox" data-arch' + (archived ? ' checked' : '') + '> Archived</label><select class="cfin" aria-label="Filter by label" data-filter><option value="">All labels</option>' + labels.map(l => '<option' + (l === label ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select><input class="cfin" data-search aria-label="Search chats" placeholder="Search chats" value="' + esc(search) + '"></div><div data-chats></div>';
     const paint = () => {
       content.querySelector('[data-chats]').innerHTML = data.chats.filter(c => Boolean(c.archived) === archived && (!label || (c.labels || []).some(l => l.name === label)) && (c.title.toLowerCase().includes(search.toLowerCase()) || matches.has(c.id))).map(c => '<div class="prow" data-row="' + esc(c.id) + '"><div class="pl"><button class="btn ghost" data-open="' + esc(c.id) + '">' + esc(c.title) + '</button><div>' + labelChips(c.labels) + '</div></div><button class="btn xs" data-label="' + esc(c.id) + '">Labels</button>' + (c.id === 'main' ? '' : '<button class="btn xs" data-archive="' + esc(c.id) + '">' + (archived ? 'Restore' : 'Archive') + '</button>') + '</div>').join('');
-      content.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { scrim.remove(); if (state.setChat) state.setChat(pid, b.dataset.open); else location.hash = '#p/' + pid; });
+      content.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { d.close(); if (state.setChat) state.setChat(pid, b.dataset.open); else location.hash = '#p/' + pid; });
       content.querySelectorAll('[data-archive]').forEach(b => b.onclick = () => send(base(pid) + '/chats/' + encodeURIComponent(b.dataset.archive), { archived: !archived }, 'PATCH').then(drawChats).catch(error));
       content.querySelectorAll('[data-label]').forEach(b => b.onclick = async () => {
         var c = data.chats.find(c => c.id === b.dataset.label);
@@ -97,16 +96,12 @@ export async function openSessions(pid, tab = 'chats'){
       form.onsubmit = e => { e.preventDefault(); const body = { key: form.elements.key.value, value: form.elements.value.value }; form.elements.value.value = ''; send(base(pid) + '/agents/' + encodeURIComponent(form.dataset.envForm) + '/env', body).then(() => envNames(form.dataset.envForm)).catch(error); };
     });
   }
-  scrim.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => (b.dataset.tab === 'chats' ? drawChats() : drawAgents()).catch(error));
-  await (tab === 'chats' ? drawChats() : drawAgents()).catch(error);
+  async function show(name){ scrim.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name))); content.textContent = 'Loading…'; await (name === 'chats' ? drawChats() : drawAgents()).catch(error); }
+  scrim.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+  await show(tab);
 }
 export function installAgentsR4(){
   const observer = new MutationObserver(() => {
-    document.querySelectorAll('[data-newchat]').forEach(row => {
-      if (row.parentNode.querySelector('[data-r4-open]')) return;
-      const button = document.createElement('button'); button.className = 'btn ghost'; button.dataset.r4Open = row.dataset.newchat; button.textContent = 'Chats & agents';
-      button.onclick = () => openSessions(button.dataset.r4Open); row.after(button);
-    });
     document.querySelectorAll('.crow[data-chat][data-p]').forEach(row => {
       const project = state.projects.find(p => p.id === row.dataset.p), chat = project?.chats?.find(c => c.id === row.dataset.chat);
       if (!chat?.labels?.length || row.querySelector('[data-r4-labels]')) return;

@@ -29,3 +29,9 @@ describe("the busy spinner", () => {
     expect(fleet).toContain('(a.busy ? " busy" : "")');
   });
 });
+
+it("declares native field colour schemes for both themes", () => {
+  const styles = css.map(({ s }) => s).join("\n");
+  expect(styles).toMatch(/:root\s*\{[^}]*color-scheme:\s*light/);
+  expect(styles).toMatch(/\.dark\s*\{[^}]*color-scheme:\s*dark/);
+});

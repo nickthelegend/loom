@@ -1,6 +1,8 @@
-import { recordChat } from "./workspace-r4/workspace.js";
-import { mountWorkspaceShell,mountHomeWorkspace } from "./workspace-r4/index.js";
 /** Browser shell module. See README.md for ownership and startup. */
+import { openSessions } from './agents-r4.js';
+import { recordChat } from "./workspace-r4/workspace.js";
+import { mountWorkspaceShell,mountHomeWorkspace,disposeHomeWorkspace,refreshHomeWorkspace } from "./workspace-r4/index.js";
+
 import { publishSelection,saveTab } from './session.js';
 import { devMode } from './mode.js';
 import { agentGlyph,agentLabel,brandMark } from './agents.js';
@@ -16,7 +18,7 @@ import { openPalette } from './palette.js';
 import { renderProject } from './project.js';
 import { openProjectModal,openProjectSettings,openSetupModal } from './settings.js';
 import { SETUP_SEEN_KEY,root,state } from './state.js';
-import { drawStatusbar,loadGithub,loadLoomPad,loadUpdate } from './statusbar.js';
+import { needsYou,drawStatusbar,loadGithub,loadLoomPad,loadUpdate } from './statusbar.js';
 import { openTaskModal } from './tasks.js';
 import { THEME_BTN,bindTheme } from './theme.js';
 import { emptyArt } from './transcript.js';
@@ -112,9 +114,16 @@ import { openTriggers } from './triggers-ui.js';
     bindTheme();
     document.getElementById("newtask").onclick = function(){ openTaskModal(cur); };
     function goHome(){
+      clearTimers(); disposeHomeWorkspace();
+      state.pid = null; state.project = null; state.chat = null; state.git = null;
+      state.drawRail = null; state.refreshExplorer = null; state.composer = null; state.showTab = null;
+      document.querySelector('.dshell')?.classList.add('home-active');
+      document.querySelector('.dshell')?.classList.remove('railopen');
+      document.getElementById('railbody').textContent = '';
+      document.title = 'Loom';
       home = true; cur = null; homeView = null;
       if (location.hash !== "#home") history.replaceState(null, "", "#home");
-      drawList(); drawEmpty();
+      drawList(); drawEmpty(); drawStatusbar();
     }
     state.goHome = goHome;
     document.getElementById("navhome").onclick = goHome;
@@ -158,7 +167,10 @@ import { openTriggers } from './triggers-ui.js';
         this.value = ""; filter = ""; state.chatHits = null; drawList();
       }
     };
-    document.getElementById("addproj").onclick = openProjectModal;
+    document.getElementById("addproj").onclick = function(){ var b = this.getBoundingClientRect(); openMenu(b.left, b.bottom, [
+      { label: 'New project', icon: ICONS.plus, run: openProjectModal },
+      { label: 'Organise projects', icon: ICONS.gear, run: function(){ state.organiseProjects?.(); } }
+    ]); };
     document.getElementById("newproj").onclick = openProjectModal;
     var pbtn = document.getElementById("palettebtn");
     if (pbtn) pbtn.onclick = function(ev){ ev.preventDefault(); openPalette(); };
@@ -182,7 +194,8 @@ import { openTriggers } from './triggers-ui.js';
     mountWorkspaceShell();
     function drawEmpty(){
       // Home (#403): Get started, the demo, Loom for agents, your projects, who's winning
-      if (homeView && dmain.querySelector(".home")) { homeView.refreshProjects(); return; }
+      if (homeView && dmain.querySelector(".home")) { homeView.refreshProjects(); refreshHomeWorkspace(dmain); return; }
+      document.querySelector('.dshell')?.classList.add('home-active');
       homeView = renderHome(dmain, { openProject: function(id){ select(id); } });
       mountHomeWorkspace(dmain);
     }
@@ -283,7 +296,7 @@ import { openTriggers } from './triggers-ui.js';
         var rows = '<div class="srow' + (sel ? " sel" : "") + '" data-id="' + esc(p.id) + '">' +
           '<div class="n">' +
           '<button class="scaret' + (open ? " open" : "") + '" data-caret="' + esc(p.id) + '" aria-label="' + (open ? "collapse " : "expand ") + esc(p.name) + '" aria-expanded="' + (open ? "true" : "false") + '">' + ICONS.chevron + "</button>" +
-          '<span class="pglyph' + (p.needsInput ? " hot" : "") + '" style="background:color-mix(in srgb, hsl(' + gh + ',60%,50%) 20%, transparent);color:hsl(' + gh + ',60%,var(--agent-l))">' + esc((p.name || "?").slice(0, 1).toUpperCase()) + '</span><span class="nm">' + esc(p.name) + "</span>" + projectPresenceHtml(p.presence) +
+          '<span class="pglyph' + (needsYou(p) ? " hot" : "") + '" style="background:color-mix(in srgb, hsl(' + gh + ',60%,50%) 20%, transparent);color:hsl(' + gh + ',60%,var(--agent-l))">' + esc((p.name || "?").slice(0, 1).toUpperCase()) + '</span><span class="nm">' + esc(p.name) + "</span>" + projectPresenceHtml(p.presence) +
           // The gear takes the trailing slot, so the count needs its own
           // margin-left:auto — .cnt's rule loses to the badge's inline style.
           (act ? '<span class="badge live" style="margin-left:auto">' + (r.current + 1) + "/" + r.steps.length + "</span>" : '<span class="cnt" style="margin-left:auto">' + adapters.length + "</span>") +
@@ -291,8 +304,8 @@ import { openTriggers } from './triggers-ui.js';
           (p.error
             ? '<div class="m merr">' + ICONS.alert + (p.missing ? "folder missing" : "needs loom init") + "</div></div>"
             // Simple mode says working or idle; the baton and the spend are Developer mode's words
-            : devMode() ? '<div class="m">baton ' + esc(p.holder || "—") + (p.costUsd > 0 ? " · " + money(p.costUsd) : "") + "</div></div>"
-              : '<div class="m">' + ((p.agents || []).some(function(a){ return a.busy; }) || (p.activity || []).length ? '<span class="mwork">working</span>' : "idle") + "</div></div>");
+            : devMode() ? '<div class="m">baton ' + esc(p.holder || "—") + (p.costUsd > 0 ? " · " + money(p.costUsd) : "") + (needsYou(p) ? " · needs you" : "") + "</div></div>"
+              : '<div class="m">' + (needsYou(p) ? '<span class="mwork">needs you</span>' : (p.agents || []).some(function(a){ return a.busy; }) || (p.activity || []).length ? '<span class="mwork">working</span>' : "idle") + "</div></div>");
         if (open && !p.error) {
           // A project holds conversations. The agents that work them live in
           // the rail's roster — they belong to the project, not to one chat.
@@ -799,6 +812,7 @@ import { openTriggers } from './triggers-ui.js';
         { label: "Import chats\u2026", icon: ICONS.download, hint: "Claude, Codex, OpenCode", run: function(){ openImportChats(pid); } },
         { sep: true },
         { label: "Triggers…", icon: ICONS.clock, hint: "schedules & webhooks", run: function(){ openTriggers(pid, p.name); } },
+        { label: "Agents and sessions…", icon: ICONS.gear, run: function(){ openSessions(pid); } },
         { label: "Project settings…", icon: ICONS.gear, run: function(){ openProjectSettings(pid); } },
         { label: "Rename…", icon: ICONS.file, run: function(){ renameProject(pid, p.name); } },
         { label: "Copy path", icon: ICONS.copy, hint: "folder", run: function(){ copyText(p.dir || ""); } },
@@ -1038,6 +1052,7 @@ import { openTriggers } from './triggers-ui.js';
     }
 
     function select(pid){
+      disposeHomeWorkspace(); document.querySelector('.dshell')?.classList.remove('home-active');
       cur = pid;
       home = false; homeView = null;
       try { localStorage.setItem("loomProject", pid); } catch (e) {}
@@ -1124,6 +1139,6 @@ import { openTriggers } from './triggers-ui.js';
     loadGithub(); // fills the status-bar GitHub badge
     loadUpdate(); // and whether a newer Loom is published
     loadLoomPad(); // fills the status-bar LoomPad connectivity pill
-    state.shellTimer = setInterval(refresh, 5000);
+    state.shellTimer = setInterval(function(){ if (!document.hidden) refresh(); }, 5000);
   }
 export { clearShell,isDesktop,mq,renderShell };

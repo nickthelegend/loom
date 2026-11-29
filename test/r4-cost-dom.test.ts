@@ -77,7 +77,8 @@ it("edits price overrides, monthly and alert settings in Models; sets a chat cap
     m.value('[data-r4="chat-cap"]', '2'); m.click('[data-r4="raise"]');
     await waitUntil(() => !m.$('[data-cost-panel="chat"] [role="alert"]'));
     m.value('[data-r4="what-model"]', 'echo-a'); m.click('[data-r4="whatif"]');
-    await waitUntil(() => !!m.$('[data-what-result]')?.textContent?.includes('$0.1250'));
+    // The fixture computes 0.12499999999999999; money() displays it as $0.12.
+    await waitUntil(() => m.$('[data-what-result]')?.textContent === ' On another model: $0.12 estimated · $0.20 recorded');
     expect(m.errors).toEqual([]);
   } finally { m.close(); }
 });

@@ -224,6 +224,7 @@ export function createThread(view) {
       // Returned, so a caller that changed the roster can wait for the answer
       // before redrawing off it.
       return api("/api/projects/" + view.pid).then(function(j){
+        if (state.pid !== view.pid) return;
         var first = !state.project || !state.project.agents;
         state.project = j.project;
         view.syncStars();
