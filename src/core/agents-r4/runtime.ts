@@ -56,6 +56,6 @@ export function registerSessionRuntime(rt: ProjectRuntime, turns: RuntimeTurns, 
         }
       }
     })().catch(() => {}).finally(() => { running = false; });
-  }, Math.min(1000, sweepMs));
+  }, Math.min(15_000, sweepMs));
   timer.unref();
 }

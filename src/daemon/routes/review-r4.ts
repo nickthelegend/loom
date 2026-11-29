@@ -117,7 +117,7 @@ export function registerReviewR4Routes(app: Express, withRuntime: WithRuntime, c
     app[method]("/api/projects/:id/" + suffix, withRuntime(async (rt, req, res) => {
       if (method === "put" && suffix === "git/verify" && !owner(req)) return void res.status(403).json({ error: "only this machine's owner can set verification" });
       try { res.json(await fn(rt, req)); }
-      catch (e) { res.status(e instanceof VerifyError ? 409 : 400).json({ error: e instanceof Error ? e.message : String(e), ...(e instanceof VerifyError ? { code: "verify_failed", verify: e.result } : {}) }); }
+      catch (e) { res.status(e instanceof VerifyError ? 409 : suffix === "review/blame" && (e as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 400).json({ error: e instanceof Error ? e.message : String(e), ...(e instanceof VerifyError ? { code: "verify_failed", verify: e.result } : {}) }); }
     }));
   };
   app.get("/api/review/inbox", async (req, res) => {
@@ -149,6 +149,7 @@ export function registerReviewR4Routes(app: Express, withRuntime: WithRuntime, c
   });
   route("get", "review/blame", async (rt, req) => {
     const file = projectFile(rt.info.dir, String(req.query.path ?? "")), line = Number(req.query.line ?? 1);
+    if (!fs.existsSync(path.join(rt.info.dir, file))) throw Object.assign(new Error(`no such file: ${file}`), { code: "ENOENT" });
     const result = blameLine(rt.log.list({ activeLineages: true }), file, line);
     if (result.agent && fs.readFileSync(path.join(rt.info.dir, file), "utf8").split("\n")[line - 1] !== result.text) return { path: file, line, chat: null, turn: null, agent: null, prompt: null, reason: "This line differs from the recorded turn; attribution is unavailable" };
     return result;

@@ -123,19 +123,19 @@ describe("r4 cost routes and real dispatch", () => {
   it("runs the new CLI commands against the test daemon without changing default costs or send JSON", async () => {
     const p = await project();
     const cli = async (...args: string[]) => (await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("../src/cli/index.ts", import.meta.url)), ...args], { cwd: p.dir, env: process.env })).stdout;
-    expect(JSON.parse(await cli("prices", "set", "echo-a", "--in", "2", "--out", "3")).overrides["echo-a"].in).toBe(2);
-    expect(JSON.parse(await cli("budget:month", "5")).settings.monthlyUsd).toBe(5);
-    expect(JSON.parse(await cli("chat:budget", "main", "1")).chats.main.capUsd).toBe(1);
-    expect(JSON.parse(await cli("budget:alerts", "none")).settings.alerts).toEqual([]);
+    expect(JSON.parse(await cli("prices", "set", "echo-a", "--in", "2", "--out", "3", "--json")).overrides["echo-a"].in).toBe(2);
+    expect(JSON.parse(await cli("budget:month", "5", "--json")).settings.monthlyUsd).toBe(5);
+    expect(JSON.parse(await cli("chat:budget", "main", "1", "--json")).chats.main.capUsd).toBe(1);
+    expect(JSON.parse(await cli("budget:alerts", "none", "--json")).settings.alerts).toEqual([]);
     const sent = JSON.parse(await cli("send", "hello", "--wait", "--json")); expect(sent).toBeTruthy();
     expect(await cli("costs")).toContain("total");
     const costs = JSON.parse(await cli("costs", "--by", "chat", "--json")); expect(costs.rows[0].chat).toBe("main");
     expect(await cli("costs", "--by", "day", "--csv")).toContain('"day","usd"');
-    expect(JSON.parse(await cli("costs", "--cache")).rows[0]).toHaveProperty("cacheSavedUsd");
-    expect(JSON.parse(await cli("costs:whatif", "--model", "echo-a")).model).toBe("echo-a");
-    expect(JSON.parse(await cli("models:compare", "echo-a", "unknown")).models).toHaveLength(2);
-    expect(JSON.parse(await cli("fleets:suggest", "review", "--size", "1")).picks.length).toBeLessThanOrEqual(1);
-    expect(JSON.parse(await cli("prices", "rm", "echo-a")).overrides).not.toHaveProperty("echo-a");
+    expect(JSON.parse(await cli("costs", "--cache", "--json")).rows[0]).toHaveProperty("cacheSavedUsd");
+    expect(JSON.parse(await cli("costs:whatif", "--model", "echo-a", "--json")).model).toBe("echo-a");
+    expect(JSON.parse(await cli("models:compare", "echo-a", "unknown", "--json")).models).toHaveLength(2);
+    expect(JSON.parse(await cli("fleets:suggest", "review", "--size", "1", "--json")).picks.length).toBeLessThanOrEqual(1);
+    expect(JSON.parse(await cli("prices", "rm", "echo-a", "--json")).overrides).not.toHaveProperty("echo-a");
   });
 });
 

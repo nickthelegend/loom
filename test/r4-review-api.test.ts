@@ -90,9 +90,9 @@ it("exposes the commands through the real CLI without changing send JSON", async
   const cli = fileURLToPath(new URL("../src/cli/index.ts", import.meta.url));
   const invoke = async (args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, ...args], { cwd: dir, env: process.env, timeout: 30_000 })).stdout);
   await json("/git/verify", { command: `node -e "console.log('CLI verification')"` }, "PUT");
-  expect((await invoke(["git:verify", "--run"])).result.output).toContain("CLI verification");
+  expect((await invoke(["git:verify", "--run", "--json"])).result.output).toContain("CLI verification");
   await json("/git/verify", { command: "" }, "PUT");
-  expect((await invoke(["review:inbox"])).items.length).toBeGreaterThan(0); expect((await invoke(["review:summary", "--chat", "main"])).files.length).toBeGreaterThan(0); expect((await invoke(["blame", "module.ts:1"])).agent).toBe("bot"); expect((await invoke(["git:split"])).groups).toBeInstanceOf(Array); expect((await invoke(["send", "hello", "--wait", "--json"]))).toBeTypeOf("object");
+  expect((await invoke(["review:inbox", "--json"])).items.length).toBeGreaterThan(0); expect((await invoke(["review:summary", "--chat", "main", "--json"])).files.length).toBeGreaterThan(0); expect((await invoke(["blame", "module.ts:1", "--json"])).agent).toBe("bot"); expect((await invoke(["git:split", "--json"])).groups).toBeInstanceOf(Array); expect((await invoke(["send", "hello", "--wait", "--json"]))).toBeTypeOf("object");
 });
 it("honors owner phones and project-scoped devices and refuses share-live guests", async () => {
   async function paired(projects?: string[]) { const pair = await raw("/api/pair/new", projects ? { projects } : {}); const claim = await raw("/api/pair/claim", { token: (await pair.json()).token, name: "phone" }); return (await claim.json()).clientToken; }

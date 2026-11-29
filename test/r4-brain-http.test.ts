@@ -132,12 +132,12 @@ it("runs every new CLI workflow and extends old commands without changing their 
   expect(await run(['brain:list', '--tag', 'cli', '--sort', 'usage'])).toContain('r4451 cli convention');
   expect(await run(['brain:search', 'r4451 cli', '--tag', 'cli', '--explain'])).toContain('matchedPaths');
   const exported = JSON.parse(await run(['brain:export', '--tag', 'cli'])); expect(exported.memories).toHaveLength(1);
-  expect(JSON.parse(await run(['brain:ask', 'cli convention', '--tag', 'cli'])).citations[0].id).toBe(id);
+  expect(JSON.parse(await run(['brain:ask', 'cli convention', '--tag', 'cli', "--json"])).citations[0].id).toBe(id);
   const file = path.join(dir, 'cli-pack.json'); await run(['brain:pack', 'save', 'cli-pack', '--tag', 'cli', '--file', file]);
   await run(['brain:pack', 'install', file]); expect(await run(['brain:pack', 'list'])).toContain('cli-pack'); await run(['brain:pack', 'rm', 'cli-pack']);
-  expect(await run(['brain:stats'])).toContain('timesBriefed'); expect(await run(['brain:diff', '--since', '7d'])).toContain('added');
-  expect(await run(['brain:teach', '--tests', 'npm test', '--conventions', 'ESM', '--avoid', 'hardware/'])).toContain('interview');
-  await run(['brain:inbox', '--review', 'on']); expect(await run(['brain:inbox'])).toContain('proposals'); await run(['brain:inbox', '--review', 'off']);
+  expect(await run(['brain:stats', "--json"])).toContain('timesBriefed'); expect(await run(['brain:diff', '--since', '7d'])).toContain('added');
+  expect(await run(['brain:teach', '--tests', 'npm test', '--conventions', 'ESM', '--avoid', 'hardware/', "--json"])).toContain('interview');
+  await run(['brain:inbox', '--review', 'on']); expect(await run(['brain:inbox', "--json"])).toContain('proposals'); await run(['brain:inbox', '--review', 'off']);
   await run(['brain:sources', 'add', 'docs/**/*.md']); expect(await run(['brain:sources', 'list'])).toContain('docs/**/*.md'); await run(['brain:sources', 'refresh', 'docs/**/*.md']); await run(['brain:sources', 'rm', 'docs/**/*.md']);
 }, 120_000);
 

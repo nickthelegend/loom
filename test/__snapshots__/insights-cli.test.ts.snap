@@ -1,0 +1,58 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formats approvals with data and when empty > empty 1`] = `"Nothing recorded yet."`;
+
+exports[`formats approvals with data and when empty > recorded 1`] = `
+"Answered wait p50/p95 3.0s / 3.0s (1 sample)
+2 × npm test (shell) · 6.0s total wait"
+`;
+
+exports[`formats compare with data and when empty > empty 1`] = `
+"turns 0 → (was 0)
+finish rate 0% → (was 0%)
+spend $0.0000 → (was $0.0000)
+lines 0 → (was 0)"
+`;
+
+exports[`formats compare with data and when empty > recorded 1`] = `
+"turns 6 ↑ (was 0)
+finish rate 67% ↑ (was 0%)
+spend $0.0040 ↑ (was $0.0000)
+lines 8 ↑ (was 0)"
+`;
+
+exports[`formats errors with data and when empty > empty 1`] = `"Nothing recorded yet."`;
+
+exports[`formats errors with data and when empty > recorded 1`] = `
+"2 × Build failed · last seen 1970-01-01T00:00:00.000Z
+  http://127.0.0.1:12345/app#p/demo/c/main/m/23"
+`;
+
+exports[`formats files with data and when empty > empty 1`] = `"Nothing recorded yet."`;
+
+exports[`formats files with data and when empty > recorded 1`] = `
+"a.txt: 2 edits · 1 re-edit · 0 rewinds
+1 older rewind no longer has checkpoint trees."
+`;
+
+exports[`formats hours with data and when empty > empty 1`] = `"No measured working time yet."`;
+
+exports[`formats hours with data and when empty > recorded 1`] = `"2026-11-29 UTC · Loom Demo · demo: 3.0s"`;
+
+exports[`formats latency with data and when empty > empty 1`] = `"Nothing recorded yet."`;
+
+exports[`formats latency with data and when empty > recorded 1`] = `
+"Per agent
+demo: first output p50/p95 not measured · turn p50/p95 3.0s / 3.0s (1 turn sample; 0 first-output samples)
+Per model
+Model not reported: first output p50/p95 not measured · turn p50/p95 3.0s / 3.0s (1 turn sample; 0 first-output samples)"
+`;
+
+exports[`formats tools with data and when empty > empty 1`] = `"Nothing recorded yet."`;
+
+exports[`formats tools with data and when empty > recorded 1`] = `
+"Per tool
+Read: 6 calls · 0% failed · 20ms average
+Per agent
+demo: 6 calls · 0% failed · duration not measured"
+`;

@@ -171,7 +171,7 @@ export function formatAgentRosterRow(a: ProjectStatus["agents"][number]): string
   // a read-only model agent can answer, not change files — say that, not "can hold" (#257)
   const baton = a.tier !== "adapter" ? pc.dim("cannot hold") : a.signedOut ? pc.red("signed out — can't hold until you sign in")
     : a.readOnly ? pc.yellow("read-only (answers, can't edit)") : pc.green("can hold");
-  return ` ${readyMark(a)} ${paint(pc.bold(a.id))} ${pc.dim(a.kind === "demo" ? DEMO_LABEL : a.kind)}  role: ${a.role}  model: ${model}  baton: ${baton}${signInNote(a)}${accessNote(a)}`;
+  return ` ${readyMark(a)} ${paint(pc.bold(a.id))} ${pc.dim(a.kind === "demo" ? DEMO_LABEL : a.kind)}  role: ${a.role}  model: ${model}  baton: ${baton}${(a as typeof a & { asleep?: boolean }).asleep ? "  Asleep" : ""}${signInNote(a)}${accessNote(a)}`;
 }
 
 /** The permission mode in effect and what it lets the agent do here (loom agents:mode to change it). */

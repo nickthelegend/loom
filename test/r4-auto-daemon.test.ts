@@ -222,8 +222,8 @@ it("runs the actual CLI for schedule previews, watches, quiet hours and pause/re
   expect(out).toContain("Cron: 0 9 * * 1-5"); expect(out.indexOf("Cron:")).toBeLessThan(out.indexOf("✓"));
   await cli("triggers:add", "review {{files}}", "--on-change", "docs/**");
   await cli("quiet", "22:00-07:00", "--days", "mon-fri");
-  expect(JSON.parse(await cli("triggers:pause", "--for", "2h")).control.paused).toBe(true);
-  expect(JSON.parse(await cli("triggers:resume")).control.paused).toBe(false);
+  expect(JSON.parse(await cli("triggers:pause", "--for", "2h", "--json")).control.paused).toBe(true);
+  expect(JSON.parse(await cli("triggers:resume", "--json")).control.paused).toBe(false);
   expect(readTriggers(dir).triggers.some(t => t.kind === "file")).toBe(true);
 }, 240_000);
 

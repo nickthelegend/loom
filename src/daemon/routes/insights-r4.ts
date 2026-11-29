@@ -1,5 +1,6 @@
 import { withDigestComparison, type Digest } from "../../core/digest.js";
 import type { Express, Request } from "express";
+import { logbook } from "../../core/logbook.js";
 import { listProjects } from "../../core/registry.js";
 import type { Server } from "node:http";
 import type { ProjectRuntime } from "../runtime.js";
@@ -23,7 +24,7 @@ export function registerInsightsR4(app: Express, withRuntime: WithRuntime, ctx: 
     attached.set(rt, () => { offObserve(); offEvent(); offQueue(); checks.delete(rt); });
   };
   const dirty = (rt: ProjectRuntime) => { attach(rt); const state = checks.get(rt); if (state) state.dirty = true; };
-  let hooked = false, lastRestore = 0;
+  let hooked = false, restored = false;
   const opening = new Set<string>();
   const dispose = () => { stopped = true; clearInterval(timer); for (const off of attached.values()) off(); attached.clear(); };
   const timer = setInterval(() => {
@@ -31,15 +32,15 @@ export function registerInsightsR4(app: Express, withRuntime: WithRuntime, ctx: 
       if (!server()!.listening) { dispose(); return; }
       hooked = true; server()!.once("close", dispose);
     }
-    if (server()?.listening && Date.now() - lastRestore >= 30_000) {
-      lastRestore = Date.now();
+    if (server()?.listening && !restored) {
+      restored = true;
       for (const project of listProjects()) {
         if (ctx.runtimes.has(project.id) || opening.has(project.id)) continue;
         try {
           if (!readRules(project.id).some(r => !r.paused)) continue;
           opening.add(project.id);
-          void ctx.runtime(project.id).then(attach).catch(() => {}).finally(() => opening.delete(project.id));
-        } catch { /* A removed project must not stop the other rules. */ }
+          void ctx.runtime(project.id).then(attach).catch(error => logbook.warn("insights", "Could not open project for alerts", String(error), project.id)).finally(() => opening.delete(project.id));
+        } catch (error) { logbook.warn("insights", "Could not read project alert rules", String(error), project.id); }
       }
     }
     for (const [rt, off] of attached) if (ctx.runtimes.get(rt.info.id) !== rt) { off(); attached.delete(rt); }

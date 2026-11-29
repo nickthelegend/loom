@@ -113,3 +113,20 @@ describe('R4 bounded alert checks', () => {
     expect(vi.mocked(app.get).mock.calls[0]![0]).toBe('/api/projects/:id/digest');
   });
 });
+
+it('reads unopened project rules once at startup and warns once if opening fails', async () => {
+  vi.useFakeTimers();
+  const registry = await import('../src/core/registry.js');
+  const alerts = await import('../src/observability/r4/alerts.js');
+  const { logbook } = await import('../src/core/logbook.js');
+  vi.spyOn(registry, 'listProjects').mockReturnValue([{ id: 'unopened' } as any]);
+  const read = vi.spyOn(alerts, 'readRules').mockReturnValue([{ paused: false } as any]);
+  const warn = vi.spyOn(logbook, 'warn').mockImplementation(() => {});
+  const server = Object.assign(new EventEmitter(), { listening: true });
+  const app = { use: vi.fn(), get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as Express;
+  const runtime = vi.fn().mockRejectedValue(new Error('gone'));
+  registerInsightsR4(app, (h => h) as unknown as WithRuntime, { runtimes: new Map(), runtime }, () => server as Server);
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(read).toHaveBeenCalledTimes(1); expect(runtime).toHaveBeenCalledTimes(1); expect(warn).toHaveBeenCalledTimes(1);
+  server.emit('close');
+});

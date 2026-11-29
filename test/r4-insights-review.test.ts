@@ -63,11 +63,11 @@ it('hides shell suggestions and requires confirmation before posting a non-shell
 it('formats CLI metrics, example links, unavailable measurements, and empty results as text', () => {
   const rows = turns([{ id: 1, ts: 100, kind: 'run_complete', agentId: 'a', payload: { model: 'm', durationMs: 50 } }]);
   const output = formatInsight('latency', { latency: latency(rows) });
-  expect(output).toContain('Per agent\na: first output p50/p95 unmeasured/unmeasured ms · turn p50/p95 50.0/50.0 ms');
+  expect(output).toContain('Per agent\na: first output p50/p95 not measured · turn p50/p95 50ms / 50ms');
   expect(output).toContain('Per model\nm:');
-  expect(formatInsight('approvals', { approvals: approvalInsights(requests, 200) })).toContain('1 × git status (Bash) · 100.0 ms total wait');
+  expect(formatInsight('approvals', { approvals: approvalInsights(requests, 200) })).toContain('1 × git status (Bash) · 100ms total wait');
   expect(formatInsight('errors', { errors: [{ count: 2, error: 'failed', lastSeen: 100, examples: [{ href: '/app#p/p/c/main/m/1' }] }] })).toBe('2 × failed · last seen 1970-01-01T00:00:00.100Z\n  /app#p/p/c/main/m/1');
-  expect(formatInsight('files', { files: { rows: [{ path: 'a.txt', edits: 3, reEdits: 2, rewinds: 1 }], unavailableRewinds: 2 } })).toBe('a.txt: 3 edits · 2 re-edits · 1 rewinds\n2 older rewinds no longer have checkpoint trees.');
+  expect(formatInsight('files', { files: { rows: [{ path: 'a.txt', edits: 3, reEdits: 2, rewinds: 1 }], unavailableRewinds: 2 } })).toBe('a.txt: 3 edits · 2 re-edits · 1 rewind\n2 older rewinds no longer have checkpoint trees.');
   for (const [name, value] of Object.entries({ latency: latency([]), approvals: approvalInsights([]), errors: [], files: { rows: [] } })) {
     expect(formatInsight(name, { [name]: value })).toBe('Nothing recorded yet.');
   }

@@ -18,9 +18,9 @@ it("CLI reads Now and brief and changes the selected device's push preferences",
   const output: string[] = [], original = console.log; console.log = (...args) => { output.push(args.join(" ")); };
   const program = new Command(); registerPhoneCommands(program);
   try {
-    await program.parseAsync(["phone", "now"], { from: "user" }); expect(JSON.parse(output.pop()!).rows).toEqual([]);
-    await program.parseAsync(["phone", "quiet", "--device", device, "--set", JSON.stringify({ ...defaultQuiet, start: "23:00" })], { from: "user" }); expect(JSON.parse(output.pop()!).quiet.start).toBe("23:00");
-    await program.parseAsync(["phone", "notify", id, "main", "needs-you", "--device", device], { from: "user" }); expect(JSON.parse(output.pop()!).level).toBe("needs-you");
-    await program.parseAsync(["phone", "brief", id], { from: "user" }); expect(JSON.parse(output.pop()!).finishedTurns).toBe(0);
+    await program.parseAsync(["phone", "now", "--json"], { from: "user" }); expect(JSON.parse(output.pop()!).rows).toEqual([]);
+    await program.parseAsync(["phone", "quiet", "--device", device, "--set", JSON.stringify({ ...defaultQuiet, start: "23:00" }), "--json"], { from: "user" }); expect(JSON.parse(output.pop()!).quiet.start).toBe("23:00");
+    await program.parseAsync(["phone", "notify", id, "main", "needs-you", "--device", device, "--json"], { from: "user" }); expect(JSON.parse(output.pop()!).level).toBe("needs-you");
+    await program.parseAsync(["phone", "brief", id, "--json"], { from: "user" }); expect(JSON.parse(output.pop()!).finishedTurns).toBe(0);
   } finally { console.log = original; }
 });

@@ -29,7 +29,7 @@ export function registerAgentsR4(app: Express, withRuntime: WithRuntime, ctx: Pi
   app.use("/api/profiles", (req, res, next) => { if (!owner(req)) return void res.status(403).json({ error: "profiles require the owner or an unscoped device" }); next(); });
   app.get("/api/profiles", (_req, res) => { res.json({ profiles: profiles() }); });
   app.put("/api/profiles/:name", (req, res) => { try { res.json({ profile: saveProfile(String(req.params.name), req.body) }); } catch (e) { fail(res, e); } });
-  app.delete("/api/profiles/:name", (req, res) => { removeProfile(String(req.params.name)); res.json({ removed: true }); });
+  app.delete("/api/profiles/:name", (req, res) => { if (!removeProfile(String(req.params.name))) { res.status(404).json({ error: "no such profile" }); return; } res.json({ removed: true }); });
 
   const route = (handler: (rt: ProjectRuntime, req: Request, res: Response) => Promise<void>) => withRuntime(async (rt, req, res) => { try { await handler(rt, req, res); } catch (e) { fail(res, e); } });
   app.get("/api/projects/:id/session-settings", route(async (rt, _req, res) => { res.json(sessionSettings(rt.info.dir)); }));

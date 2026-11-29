@@ -1,16 +1,18 @@
+import { emit, configureOutput } from "./output.js";
 import type { Command } from "commander";
 import { ensureDaemon } from "../daemon/client.js";
 import { resolveCurrentProject } from "./common.js";
 
 export function registerR4Review(program: Command): void {
+  const existingCommands = new Set(program.commands);
   const project = async () => { const client = await ensureDaemon(); const p = await resolveCurrentProject(client); return { client, root: `/api/projects/${encodeURIComponent(p.id)}` }; };
-  const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+  const print = (value: unknown) => emit(value);
   program.command("review:inbox").description("Unreviewed changes across your projects").action(async () => print(await (await ensureDaemon()).reviewR4("/api/review/inbox")));
-  program.command("review:summary").option("--chat <chat>", "summarize a chat's recorded changes").option("--run <run>", "summarize a run")
+  program.command("review:summary").description("summarize recorded file changes").option("--chat <chat>", "summarize a chat's recorded changes").option("--run <run>", "summarize a run")
     .action(async (opts: { chat?: string; run?: string }) => { const { client, root } = await project(); print(await client.reviewR4(root + "/review/summary?" + new URLSearchParams(opts))); });
   program.command("blame <file>").description("Find the chat, turn, agent and prompt behind file[:line]")
     .action(async (file: string) => { const { client, root } = await project(); const m = /^(.*):(\d+)$/.exec(file); print(await client.reviewR4(root + "/review/blame?" + new URLSearchParams({ path: m?.[1] ?? file, line: m?.[2] ?? "1" }))); });
-  program.command("git:resolve").option("--agent <agent>", "agent to resolve conflicts").option("--run <run>", "prepare a run Apply conflict").option("--branch <branch>", "prepare a branch or landing conflict").action(async (opts: { agent?: string; run?: string; branch?: string }) => { const { client, root } = await project(); print(await client.reviewR4(root + "/git/resolve", opts)); });
+  program.command("git:resolve").description("ask an agent to resolve merge conflicts").option("--agent <agent>", "agent to resolve conflicts").option("--run <run>", "prepare a run Apply conflict").option("--branch <branch>", "prepare a branch or landing conflict").action(async (opts: { agent?: string; run?: string; branch?: string }) => { const { client, root } = await project(); print(await client.reviewR4(root + "/git/resolve", opts)); });
   program.command("git:verify").description("Configure or run pre-commit verification").option("--command <command>", "set command; empty disables").option("--run", "run verification now").option("--send-to-agent", "send the last failure to an agent").option("--agent <agent>", "agent for the failure")
     .action(async (opts: { command?: string; run?: boolean; sendToAgent?: boolean; agent?: string }) => {
       const { client, root } = await project();
@@ -21,7 +23,7 @@ export function registerR4Review(program: Command): void {
         print(await client.reviewR4(root + "/git/verify", {}, "POST", Math.min(2_147_483_647, (settings.verifyTimeoutMs ?? 600_000) + 10_000)));
       } else print(await client.reviewR4(root + "/git/verify"));
     });
-  program.command("git:split").option("--apply", "commit the proposed groups").option("--model <model>", "optional model for grouping; falls back offline").action(async (opts: { apply?: boolean; model?: string }) => {
+  program.command("git:split").description("preview or commit groups of related changes").option("--apply", "commit the proposed groups").option("--model <model>", "optional model for grouping; falls back offline").action(async (opts: { apply?: boolean; model?: string }) => {
     const { client, root } = await project(); const proposal = await client.reviewR4<{ version: string; groups: { subject: string; files: string[] }[] }>(root + "/git/split" + (opts.model ? "?model=" + encodeURIComponent(opts.model) : ""));
     if (opts.apply) {
       const settings = await client.reviewR4<{ verifyTimeoutMs?: number }>(root + "/git/verify");
@@ -40,4 +42,5 @@ export function registerR4Review(program: Command): void {
       }
       throw new Error(`Review is still running: ${started.review.reviewId}`);
     });
+  configureOutput(program.commands.filter(command => !existingCommands.has(command)));
 }

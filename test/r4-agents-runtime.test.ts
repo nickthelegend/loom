@@ -143,3 +143,27 @@ it("removing and recreating an id clears secrets, including stale files from old
   const response = await fetch(client.baseUrl + `/api/projects/${id}/agents/reused/env`, { headers: { authorization: `Bearer ${readDaemonConfig()!.adminToken}` } });
   expect(await response.json()).toEqual({ names: [] });
 });
+
+it("reads unchanged session settings at most once over five seconds", async () => {
+  const { sessionSettings, updateSessionSettings } = await import("../src/core/agents-r4/store.js");
+  const root = tmpDir("cached-session-settings");
+  updateSessionSettings(root, { idleSleepMinutes: 2 });
+  vi.useFakeTimers();
+  const read = vi.spyOn(fs, "readFileSync");
+  try {
+    for (let second = 0; second <= 5; second++) {
+      expect(sessionSettings(root).idleSleepMinutes).toBe(2);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(read.mock.calls.filter(([file]) => String(file).endsWith("agents-r4.json"))).toHaveLength(1);
+    const first = sessionSettings(root); first.idleSleepMinutes = 100;
+    expect(sessionSettings(root).idleSleepMinutes).toBe(2);
+    updateSessionSettings(root, { idleSleepMinutes: 3 });
+    expect(sessionSettings(root).idleSleepMinutes).toBe(3);
+  } finally { read.mockRestore(); vi.useRealTimers(); }
+});
+it("preserves payload identity when no environment secrets need redacting", async () => {
+  const { redactEnvironment } = await import("../src/core/agents-r4/store.js");
+  const payload = { text: "hello", details: [{ value: 1 }] };
+  expect(redactEnvironment(payload, "no-secret-project", ["no-secret-agent"])).toBe(payload);
+});

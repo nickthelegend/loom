@@ -1,3 +1,4 @@
+import { emit, configureOutput } from "./output.js";
 import type { Command } from "commander";
 import type { DaemonClient } from "../daemon/client.js";
 import type { ProjectStatus } from "../types.js";
@@ -5,20 +6,21 @@ import type { ProjectStatus } from "../types.js";
 type Client = DaemonClient & { teamsR4: (id: string, route: string, body?: Record<string, unknown>) => Promise<Record<string, any>> };
 /** Extend existing commands without changing their actions or output for existing invocations. */
 export function registerTeamsR4Cli(program: Command, ensure: () => Promise<DaemonClient>, current: (client: DaemonClient) => Promise<ProjectStatus>): void {
+  const existingCommands = new Set(program.commands);
   const request = async (route: string, body?: Record<string, unknown>) => {
     const client = await ensure() as Client, project = await current(client);
     return client.teamsR4(project.id, route, body);
   };
   const shared = program.command("shared").description("templates and Orchestra recipes stored in this repo");
   for (const kind of ["templates", "recipes"]) {
-    const command = shared.command(kind);
-    command.command("list").action(async () => console.log(JSON.stringify(await request(`/library/${kind}`), null, 2)));
-    command.command("publish <name>").action(async (name: string) => {
+    const command = shared.command(kind).description(kind === "templates" ? "manage shared prompt templates" : "manage shared Orchestra recipes");
+    command.command("list").description(kind === "templates" ? "list prompt templates shared in this repository" : "list Orchestra recipes shared in this repository").action(async () => emit(await request(`/library/${kind}`)));
+    command.command("publish <name>").description(kind === "templates" ? "save a prompt template to this repository for teammates" : "save an Orchestra recipe to this repository for teammates").action(async (name: string) => {
       const out = await request(`/library/${kind}/${encodeURIComponent(name)}/publish`, {});
-      console.log(`${out.path}\nCommit this file (git add -f if .loom is ignored) and share it through your repo.`);
+      emit(out, { text: `${out.path}\nCommit this file (git add -f if .loom is ignored) and share it through your repo.` });
     });
-    if (kind === "recipes") command.command("run <name>").action(async (name: string) => console.log(JSON.stringify(await request(`/library/recipes/${encodeURIComponent(name)}/run`, {}))));
-    else command.command("render <name>").option("--values <json>", "template variable values as JSON", "{}").action(async (name: string, opts: { values: string }) => console.log((await request(`/library/templates/${encodeURIComponent(name)}/render`, { values: JSON.parse(opts.values) })).text));
+    if (kind === "recipes") command.command("run <name>").description("start an Orchestra run from a shared recipe").action(async (name: string) => emit(await request(`/library/recipes/${encodeURIComponent(name)}/run`, {})));
+    else command.command("render <name>").description("fill a shared prompt template with JSON variable values").option("--values <json>", "template variable values as JSON", "{}").action(async (name: string, opts: { values: string }) => { const result = await request(`/library/templates/${encodeURIComponent(name)}/render`, { values: JSON.parse(opts.values) }); emit(result, { text: result.text }); });
   }
   program.command("pass <login>").description("pass a chat to a teammate through the existing team mention")
     .option("--chat <id>", "chat to pass", "main").option("--note <text>", "hand-off note")
@@ -49,4 +51,5 @@ export function registerTeamsR4Cli(program: Command, ensure: () => Promise<Daemo
     const o = team.opts(), report = await request("/standup", { since: o.since, post: o.post });
     console.log(report.markdown + (report.posted ? `\nPosted to ${report.posted}` : ""));
   };
+  configureOutput(program.commands.filter(command => !existingCommands.has(command)));
 }

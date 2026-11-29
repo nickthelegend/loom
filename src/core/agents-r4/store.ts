@@ -33,9 +33,20 @@ export function saveProfile(name: string, value: unknown): AgentProfile {
   const profile: AgentProfile = { name, kind: b.kind, instructions: b.instructions?.trim() ?? "", ...(b.model ? { model: b.model } : {}), ...(b.effort ? { effort: b.effort } : {}), ...(b.mode ? { mode: b.mode } : {}) };
   write(profilesFile(), [...profiles().filter(p => p.name !== name), profile]); return profile;
 }
-export function removeProfile(name: string): void { write(profilesFile(), profiles().filter(p => p.name !== name)); }
+export function removeProfile(name: string): boolean { const all = profiles(); if (!all.some(p => p.name === name)) return false; write(profilesFile(), all.filter(p => p.name !== name)); return true; }
 const settingsFile = (dir: string) => path.join(dir, ".loom", "agents-r4.json");
-export const sessionSettings = (dir: string): SessionSettings => read(settingsFile(dir), { agents: {} });
+const settingsCache = new Map<string, { stamp: string; value: SessionSettings }>();
+export function sessionSettings(dir: string): SessionSettings {
+  const file = settingsFile(dir);
+  let stamp = "missing";
+  try { const stat = fs.statSync(file); stamp = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  let cached = settingsCache.get(file);
+  if (!cached || cached.stamp !== stamp) {
+    cached = { stamp, value: read(file, { agents: {} }) }; settingsCache.set(file, cached);
+  }
+  return structuredClone(cached.value);
+}
 export function updateSessionSettings(dir: string, patch: unknown, agent?: string): SessionSettings {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("settings must be an object");
   const b = patch as Record<string, unknown>, clean: AgentPolicy & { autoArchiveDays?: number } = {};
@@ -54,7 +65,7 @@ export function updateSessionSettings(dir: string, patch: unknown, agent?: strin
   const settings = sessionSettings(dir);
   if (agent) Object.defineProperty(settings.agents, agent, { value: { ...(Object.hasOwn(settings.agents, agent) ? settings.agents[agent] : {}), ...clean }, enumerable: true, configurable: true, writable: true });
   else Object.assign(settings, clean);
-  write(settingsFile(dir), settings); return settings;
+  write(settingsFile(dir), settings); settingsCache.delete(settingsFile(dir)); return settings;
 }
 export function agentPolicy(dir: string, id: string): AgentPolicy { const s = sessionSettings(dir); return { ...s, ...s.agents[id] }; }
 const envFile = (project: string, id: string) => path.join(loomHome(), "agent-environment", createHash("sha256").update(JSON.stringify([project, id])).digest("hex") + ".json");
@@ -84,6 +95,7 @@ export function redactEnvironment<T>(value: T, project: string, ids: string | st
     if (!values) cached!.set(id, values = Object.values(agentEnvironment(project, id)).filter(v => v.length >= 8));
     return values;
   }))].sort((a, b) => b.length - a.length);
+  if (secrets.length === 0) return value;
   const visit = (v: unknown): unknown => typeof v === "string" ? secrets.reduce((s, key) => s.split(key).join("[redacted]"), v) : Array.isArray(v) ? v.map(visit) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, item]) => [k, structuralKeys.has(k) ? item : visit(item)])) : v;
   return visit(value) as T;
 }

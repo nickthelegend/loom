@@ -30,8 +30,8 @@ it("saves profiles and creates fresh agents with the bundled choices through API
   const cfg = readProjectConfig(dir)!.agents.find(a => a.id === added.id)!;
   expect(cfg.options).toMatchObject({ model: "echo-2", effort: "high", permissions: "ask" }); expect(cfg.instructions).toBe("Explain each decision.");
   const result = await cli(["agents:add", "--profile", "reviewer", "--as", "profile-cli"]);
-  expect(result.code, result.err).toBe(0); expect(JSON.parse(result.out).id).toBe("profile-cli");
-  const list = await cli(["profiles", "list"]); expect(list.code, list.err).toBe(0); expect(JSON.parse(list.out)[0].name).toBe("reviewer");
+  expect(result.code, result.err).toBe(0); expect(result.out).toContain("+ profile-cli");
+  const list = await cli(["profiles", "list", "--json"]); expect(list.code, list.err).toBe(0); expect(JSON.parse(list.out).profiles[0].name).toBe("reviewer");
   const ordinary = await cli(["agents:add", "echo", "--as", "ordinary"]); expect(ordinary.code, ordinary.err).toBe(0); expect(ordinary.out).toContain("+ ordinary");
   expect((await api(project("/agents"), "POST", { profile: "missing" })).status).toBe(404);
   expect((await api("/api/profiles/bad", "PUT", { kind: "echo", mode: "root" })).status).toBe(400);
@@ -65,7 +65,7 @@ it("extends existing archive flags with filtered lists, search, labels and idle 
 it("clones options and instructions into independent sessions without private environment values", async () => {
   const src = readProjectConfig(dir)!.agents.find(a => a.id === "profile-cli")!;
   await json(project(`/agents/${src.id}/env`), "PUT", { key: "R4_TEST", value: "private-env-value" });
-  const result = await cli(["agents:clone", src.id, "--count", "2", "--model", "echo-3"]);
+  const result = await cli(["agents:clone", src.id, "--count", "2", "--model", "echo-3", "--json"]);
   expect(result.code, result.err).toBe(0);
   const { agents } = JSON.parse(result.out);
   expect(agents).toHaveLength(2); expect(agents[0].id).not.toBe(agents[1].id);
@@ -76,7 +76,7 @@ it("keeps environment values daemon-only, redacts echoed values, and preserves n
   await json(project("/agents/plannerbot/enabled"), "PUT", { enabled: false });
   expect(await json(project("/agents/plannerbot/env"), "PUT", { key: "WHILE_DISABLED", value: "saved-for-next-start" })).toEqual({ names: ["WHILE_DISABLED"] });
   await json(project("/agents/plannerbot/enabled"), "PUT", { enabled: true });
-  const secret = "a-private-value-458", set = await cli(["agents:env", "execbot", "set", `R4_SECRET=${secret}`]);
+  const secret = "a-private-value-458", set = await cli(["agents:env", "execbot", "set", `R4_SECRET=${secret}`, "--json"]);
   expect(set.code, set.err).toBe(0); expect(set.out).not.toContain(secret); expect(JSON.parse(set.out).names).toContain("R4_SECRET");
   expect(agentEnvironment(id, "execbot").R4_SECRET).toBe(secret);
   expect(JSON.stringify(await json(project()))).not.toContain(secret);
@@ -91,7 +91,7 @@ it("keeps environment values daemon-only, redacts echoed values, and preserves n
   if (process.platform !== "win32") expect(fs.statSync(path.join(process.env.LOOM_HOME!, "agent-environment", files[0]!)).mode & 0o777).toBe(0o600);
   await daemon.close(); daemon = new LoomDaemon({ host: "127.0.0.1", port: 0 }); await daemon.listen(); client = new DaemonClient(readDaemonConfig()!); token = readDaemonConfig()!.adminToken;
   expect((await json(project("/agents/execbot/env"))).names).toContain("R4_SECRET");
-  expect((await cli(["agents:env", "execbot", "unset", "R4_SECRET"])).code).toBe(0);
+  expect((await cli(["agents:env", "execbot", "unset", "R4_SECRET", "--json"])).code).toBe(0);
   expect((await json(project("/agents/execbot/env"))).names).toEqual([]);
 });
 
@@ -212,4 +212,13 @@ it("registers profile CLI options publicly and preserves ordinary add help and e
   expect(help.out).toContain("--profile <name>");
   expect((await cli(["agents:add"])).code).toBe(1);
   expect(fs.readFileSync(path.resolve("src/cli/r4-agents.ts"), "utf8")).not.toContain("_actionHandler");
+});
+
+it("supports one JSON object for profile and ordinary agents:add", async () => {
+  for (const args of [["--profile", "reviewer"], ["echo"]]) {
+    const result = await cli(["agents:add", ...args, "--json"]);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out.trim().split("\n")).toHaveLength(1);
+    expect(JSON.parse(result.out)).toMatchObject({ kind: "echo" });
+  }
 });

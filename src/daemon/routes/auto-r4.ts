@@ -78,7 +78,7 @@ export function registerAutomationRoutes(app: Express, withRuntime: WithRuntime,
   }));
   app.delete(base + "/webhooks/:wid", withRuntime(async (rt, req, res) => {
     if (!owner(req)) return void res.status(403).json({ error: "only the owner may remove outgoing webhooks" });
-    const state = readWebhooks(rt.info.dir); state.webhooks = state.webhooks.filter(w => w.id !== req.params.wid); writeWebhooks(rt.info.dir, state); res.json({ removed: true });
+    const state = readWebhooks(rt.info.dir); if (!state.webhooks.some(w => w.id === req.params.wid)) { res.status(404).json({ error: "no such webhook" }); return; } state.webhooks = state.webhooks.filter(w => w.id !== req.params.wid); writeWebhooks(rt.info.dir, state); res.json({ removed: true });
   }));
   app.post(base + "/deliveries/:did/resend", withRuntime(async (rt, req, res) => {
     if (!owner(req)) return void res.status(403).json({ error: "only the owner may resend outgoing webhooks" });

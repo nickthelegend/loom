@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- R4 CLI commands show text by default with `--json` for scripts. In this unreleased version, `profiles list --json` now returns `{ "profiles": […] }` instead of a bare array, following the one-object output contract. `loom api` remains a raw compact JSON passthrough, including arrays and error bodies.
+
 ### Added
 
 - Help centre (#449): bundled searchable guides, a palette command and status-bar Help button, `loom guide`, `/api/help`, and phone Help.

@@ -67,7 +67,7 @@ export function registerBrainR4Routes(app: Express, withRuntime: WithRuntime, au
     const pack = remote ? packSchema.parse(JSON.parse(await readMarkdownUrl(input.url))) : input.pack;
     res.json(rt.brain.knowledge.installPack(pack, actor(req), remote));
   });
-  route("delete", "/packs/:name", async (rt, req, res) => { res.json(rt.brain.knowledge.removePack(name.parse(req.params.name), actor(req))); });
+  route("delete", "/packs/:name", async (rt, req, res) => { const pack = name.parse(req.params.name); if (!rt.brain.knowledge.packs().some(p => p.name === pack)) { res.status(404).json({ error: "no such memory pack" }); return; } res.json(rt.brain.knowledge.removePack(pack, actor(req))); });
   route("post", "/:mid/feedback", async (rt, req, res) => {
     const input = z.strictObject({ value: z.enum(["helpful", "wrong"]), injection: z.number().int().positive() }).parse(req.body);
     res.json(rt.brain.knowledge.feedback(String(req.params.mid), input.value, input.injection, actor(req)));

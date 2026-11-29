@@ -255,8 +255,8 @@ describe("consultation, hooks, skills and waits", () => {
     expect((await runHook(project, dir, "needs-you", {}, 30)).timedOut).toBe(true);
     await phone.api("PUT", P("/r4/hooks"), { enabled: false });
     expect((await cli(["hooks", "enable", "--project", project])).code).toBe(0);
-    expect(JSON.parse((await cli(["hooks", "list", "--project", project])).stdout).enabled).toBe(true);
-    expect(JSON.parse((await cli(["hooks", "test", "turn-finished", "--project", project])).stdout).code).toBe(0);
+    expect(JSON.parse((await cli(["hooks", "list", "--project", project, "--json"])).stdout).enabled).toBe(true);
+    expect(JSON.parse((await cli(["hooks", "test", "turn-finished", "--project", project, "--json"])).stdout).code).toBe(0);
     expect((await cli(["hooks", "disable", "--project", project])).code).toBe(0);
   }, 90_000);
   it("does not discover hooks through a directory link outside the project", () => {
@@ -272,7 +272,7 @@ describe("consultation, hooks, skills and waits", () => {
     expect(draft).toMatchObject({ draft: true, enabled: false });
     expect(fs.readFileSync(draft.file, "utf8")).toContain("Steps to save as a skill");
     expect(lintSkill(draft.dir)).toEqual({ valid: true, errors: [] });
-    const saved = await cli(["skill:from-chat", "main", "cli-saved", "--project", project]);
+    const saved = await cli(["skill:from-chat", "main", "cli-saved", "--project", project, "--json"]);
     expect(saved.code, saved.stderr).toBe(0); expect(JSON.parse(saved.stdout).enabled).toBe(false);
     await expect(client.api("POST", P("/r4/skills/from-chat"), { chat: "main", name: "saved-steps" })).rejects.toThrow("already exists");
     await expect(client.api("POST", P("/r4/skills/from-chat"), { chat: "main", name: "../escape" })).rejects.toThrow();
@@ -295,7 +295,7 @@ describe("consultation, hooks, skills and waits", () => {
     const data = path.join(dir, "tools.json"); fs.writeFileSync(data, JSON.stringify({ disabledTools: [] }));
     expect((await cli(["api", "PUT", "/r4/tools", "--project", project, "--data", `@${data}`])).code).toBe(0);
     expect((await cli(["skill:lint", path.join(dir, "skills/saved-steps")])).code).toBe(0);
-    expect(JSON.parse((await cli(["mcp:log", "--project", project])).stdout).calls.length).toBeGreaterThan(0);
+    expect(JSON.parse((await cli(["mcp:log", "--project", project, "--json"])).stdout).calls.length).toBeGreaterThan(0);
   });
   it("waits through an answered question in the same turn and exits successfully", async () => {
     const { chat } = await client.createChat(project, "answered wait", { agentId: "plannerbot" });
@@ -350,4 +350,74 @@ it("boots with malformed project settings and lets the owner repair them", async
   expect(await client.api("GET", P("/r4/tools"))).toMatchObject({ disabledTools: [], hooks: false });
   await client.api("PUT", P("/r4/tools"), { disabledTools: ["loom_costs"] });
   expect(await client.api("GET", P("/r4/tools"))).toMatchObject({ disabledTools: ["loom_costs"], hooks: false });
+});
+
+it("returns a paused queue immediately with its reason", async () => {
+  await client.queuePause(project, true);
+  const { item } = await client.queueAdd(project, { text: "pending", chat: "main" });
+  try {
+    const start = performance.now();
+    expect(await waitForTarget(client, project, "main", 3000)).toMatchObject({ status: "paused", exitCode: 2, timedOut: false });
+    expect(performance.now() - start).toBeLessThan(1000);
+  } finally { await client.queueRemove(project, item.id); await client.queuePause(project, false); }
+});
+it("bounds requests during two seconds of waiting and fetches no events while busy", async () => {
+  const { vi } = await import("vitest");
+  vi.useFakeTimers();
+  const calls: string[] = [];
+  const fake = { api: async (_method: string, route: string) => {
+    calls.push(route);
+    if (route.endsWith("/chats")) return { chats: [{ id: "main" }] };
+    if (route.endsWith("/orchestra")) return { runs: [] };
+    if (route.endsWith("/queue")) return { queue: [], paused: false };
+    return { project: { agents: [{ busy: true, chat: "main" }] } };
+  } } as unknown as DaemonClient;
+  try {
+    const pending = waitForTarget(fake, "p", "main", 2000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await pending).toMatchObject({ exitCode: 124 });
+    expect(calls.length).toBeLessThan(15);
+    expect(calls.some(route => route.includes("/events"))).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+it("includes a run's question and error in the wait result", async () => {
+  const fake = { api: async (_method: string, route: string) => route.endsWith("/chats") ? { chats: [] } : route.endsWith("/orchestra") ? { runs: [{ id: "run" }] } : { run: { id: "run", status: "waiting_human", question: "Which branch?", error: "Check failed" } } } as unknown as DaemonClient;
+  expect(await waitForTarget(fake, "p", "run")).toMatchObject({ status: "waiting_human", exitCode: 2, question: "Which branch?", error: "Check failed" });
+});
+it("refreshes a completed queued turn even when its busy interval fell between polls", async () => {
+  const { vi } = await import("vitest"); vi.useFakeTimers();
+  let drained = false, eventReads = 0;
+  const fake = { api: async (_method: string, route: string) => {
+    if (route.endsWith("/chats")) return { chats: [{ id: "main" }] };
+    if (route.endsWith("/orchestra")) return { runs: [] };
+    if (route.endsWith("/queue")) return { queue: drained ? [] : [{ chat: "main" }], paused: false };
+    if (route.includes("/events")) {
+      eventReads++;
+      return { events: drained ? [
+        { id: 1, chat: "main", agentId: "echo", kind: "status", payload: { state: "turn_started" } },
+        { id: 2, chat: "main", agentId: "echo", kind: "error", payload: { error: "Queued failure" } },
+      ] : [] };
+    }
+    return { project: { agents: [{ busy: false, chat: "main" }] } };
+  } } as unknown as DaemonClient;
+  try {
+    const pending = waitForTarget(fake, "p", "main", 2000);
+    await vi.advanceTimersByTimeAsync(1); drained = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toMatchObject({ exitCode: 1, status: "error" }); expect(eventReads).toBe(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([{ queue: [] }, { queue: [{ chat: "other" }] }])("returns the last failure when a paused queue has no item for this chat: %j", async ({ queue }) => {
+  const fake = { api: async (_method: string, route: string) => {
+    if (route.endsWith("/chats")) return { chats: [{ id: "main" }] };
+    if (route.endsWith("/orchestra")) return { runs: [] };
+    if (route.endsWith("/queue")) return { queue, paused: true };
+    if (route.includes("/events")) return { events: [
+      { id: 1, chat: "main", agentId: "echo", kind: "status", payload: { state: "turn_started" } },
+      { id: 2, chat: "main", agentId: "echo", kind: "error", payload: { error: "Last turn failed" } },
+    ] };
+    return { project: { agents: [] } };
+  } } as unknown as DaemonClient;
+  expect(await waitForTarget(fake, "p", "main")).toMatchObject({ status: "error", exitCode: 1 });
 });

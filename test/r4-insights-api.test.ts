@@ -146,15 +146,15 @@ describe('R4 full project API', () => {
     try {
       for (const name of ['tools', 'latency', 'approvals', 'errors', 'compare', 'files', 'hours']) expect(JSON.parse(await invoke(['insights', name, '--json']))).toHaveProperty(name);
       expect(await invoke(['insights', 'latency'])).toMatch(/Per agent\n.*first output p50\/p95.*turn p50\/p95[\s\S]*Per model/);
-      expect(await invoke(['insights', 'approvals'])).toMatch(/Answered wait p50\/p95[\s\S]*× npm test \(shell\) · .* ms total wait/);
-      expect(await invoke(['insights', 'errors'])).toMatch(/2 × request <n> failed · last seen .*Z\n  \/app#p\//);
-      expect(await invoke(['insights', 'files'])).toMatch(/a.txt: \d+ edits · \d+ re-edits · \d+ rewinds/);
+      expect(await invoke(['insights', 'approvals'])).toMatch(/Answered wait p50\/p95[\s\S]*× npm test \(shell\) · .* total wait/);
+      expect(await invoke(['insights', 'errors'])).toMatch(/2 × request <n> failed · last seen .*Z\n  http:\/\/127\.0\.0\.1:\d+\/app#p\//);
+      expect(await invoke(['insights', 'files'])).toMatch(/a.txt: \d+ edits? · \d+ re-edits? · \d+ rewinds?/);
       expect(await invoke(['insights', 'hours', '--csv'])).toContain('project,agent,day,active_hours');
       expect(JSON.parse(await invoke(['events', '--type', 'tool_call', '--agent', 'echo', '--since', '1h', '--json'])).events.every((e: any) => e.kind === 'tool_call')).toBe(true);
-      const created = JSON.parse(await invoke(['alerts', 'add', 'queue_depth > 100']));
-      expect(JSON.parse(await invoke(['alerts', 'list'])).rules.some((r: any) => r.id === created.rule.id)).toBe(true);
-      expect(JSON.parse(await invoke(['alerts', 'pause', created.rule.id])).rule.paused).toBe(true);
-      expect(JSON.parse(await invoke(['alerts', 'test', created.rule.id])).test).toBe(true);
+      const created = JSON.parse(await invoke(['alerts', 'add', 'queue_depth > 100', "--json"]));
+      expect(JSON.parse(await invoke(['alerts', 'list', "--json"])).rules.some((r: any) => r.id === created.rule.id)).toBe(true);
+      expect(JSON.parse(await invoke(['alerts', 'pause', created.rule.id, "--json"])).rule.paused).toBe(true);
+      expect(JSON.parse(await invoke(['alerts', 'test', created.rule.id, "--json"])).test).toBe(true);
       await invoke(['alerts', 'remove', created.rule.id]);
     } finally { write.mockRestore(); log.mockRestore(); process.chdir(previous); }
   });

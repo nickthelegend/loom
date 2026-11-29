@@ -66,3 +66,11 @@ describe("what the roster says honestly (#251, #252, #257)", () => {
     expect(plain(formatProjectRow({ ...base, agents: [agent()] } as never))).toContain("○ idle");
   });
 });
+
+it("shows Asleep on the existing agent roster line", async () => {
+  const { formatAgentRosterRow } = await import("../src/cli/ui.js");
+  const row = formatAgentRosterRow({ id: "demo", kind: "echo", role: "coder", model: "echo", tier: "adapter", available: true, busy: false, holdsBaton: false, asleep: true, capabilities: { steer: false } } as any);
+  expect(row.split("\n")[0]).toContain("demo");
+  expect(row.split("\n")[0]).toContain("Asleep");
+  expect(row.match(/Asleep/g)).toHaveLength(1);
+});

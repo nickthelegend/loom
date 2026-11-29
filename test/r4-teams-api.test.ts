@@ -129,7 +129,7 @@ it("extends CLI commands while leaving old share and one-object send output inta
   expect(await cli("shared", "templates", "publish", "Explain")).toContain(".loom/shared/templates/Explain.md");
   expect(await cli("shared", "templates", "render", "Explain", "--values", '{"topic":"CLI"}')).toBe("Explain CLI\n");
   expect(await cli("shared", "recipes", "publish", "Plan")).toContain(".loom/shared/recipes/Plan.json");
-  expect(JSON.parse(await cli("shared", "recipes", "list")).entries.some((e: any) => e.name === "Plan")).toBe(true);
+  expect(JSON.parse(await cli("shared", "recipes", "list", "--json")).entries.some((e: any) => e.name === "Plan")).toBe(true);
   const share = JSON.parse(await cli("share", "--changes", "--chat", "main", "--passcode", "1234", "--notify-first-open", "--json")); expect(share.passcodeProtected).toBe(true);
   const pass = JSON.parse(await cli("pass", "@bob", "--chat", "main", "--note", "Continue", "--json")); expect(pass.handoff.note).toBe("Continue");
   expect(JSON.parse(await cli("share", "--review", "@bob", "--json")).reviewer).toBe("bob");
